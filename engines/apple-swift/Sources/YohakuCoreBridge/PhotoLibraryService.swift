@@ -3,7 +3,7 @@ import YohakuEngine
 
 /// Manages macOS-standard photo library scanning, persistent metadata index, and HDR/SDR thumbnail caches.
 public actor PhotoLibraryService {
-    public let cacheDirectoryURL: URL
+    public nonisolated let cacheDirectoryURL: URL
     private let indexFileURL: URL
     private let thumb320URL: URL
     private let thumb480HdrURL: URL

@@ -24,10 +24,6 @@ struct LeftSidebarView: View {
         vm.catalog.styles.filter { $0.id != "postcard" }
     }
 
-    private var sampleThumbURLs: [URL] {
-        vm.photos.prefix(6).compactMap { vm.thumbnail320URL(for: $0.id) }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             StudioSegmentedControl(
@@ -41,7 +37,7 @@ struct LeftSidebarView: View {
             if vm.leftTab == .styles {
                 ScrollView {
                     VStack(spacing: 9) {
-                        let urls = sampleThumbURLs
+                        let urls = vm.sampleThumbURLs
                         ForEach(visibleStyles) { style in
                             StyleContactSheetCard(
                                 style: style,
@@ -55,12 +51,16 @@ struct LeftSidebarView: View {
                     .padding(10)
                 }
             } else {
-                libraryTabContent
+                LibraryGridContentView(vm: vm)
             }
         }
     }
+}
 
-    private var libraryTabContent: some View {
+private struct LibraryGridContentView: View {
+    @Bindable var vm: StudioViewModel
+
+    var body: some View {
         let filtered = vm.filteredPhotos
         let totalPages = max(1, Int(ceil(Double(filtered.count) / Double(vm.libraryPageSize))))
         let safePage = min(vm.libraryPage, totalPages - 1)

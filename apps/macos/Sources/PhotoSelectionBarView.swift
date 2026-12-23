@@ -55,10 +55,10 @@ struct PhotoSelectionBarView: View {
                     if freeform {
                         Divider().frame(height: 16)
                         barIcon("rotate.left", help: "逆时针旋转 3°") {
-                            vm.updatePhotoOverride(id: selId, changes: ["rotation": ((item.rotation - 3) * 10).rounded() / 10])
+                            vm.commitPhotoTransform(id: selId, changes: ["rotation": ((item.rotation - 3) * 10).rounded() / 10])
                         }
                         barIcon("rotate.right", help: "顺时针旋转 3°") {
-                            vm.updatePhotoOverride(id: selId, changes: ["rotation": ((item.rotation + 3) * 10).rounded() / 10])
+                            vm.commitPhotoTransform(id: selId, changes: ["rotation": ((item.rotation + 3) * 10).rounded() / 10])
                         }
                         barIcon("square.3.layers.3d.top.filled", help: "置于顶层") { vm.bringToFront(id: selId) }
                         barIcon("square.3.layers.3d.bottom.filled", help: "置于底层") { vm.sendToBack(id: selId) }

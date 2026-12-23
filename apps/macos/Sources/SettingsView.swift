@@ -7,13 +7,19 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("预览与渲染") {
-                Picker("默认预览画质", selection: $vm.previewQuality) {
+                Picker("默认预览画质", selection: Binding(
+                    get: { vm.previewQuality },
+                    set: { vm.setPreviewQuality($0) }
+                )) {
                     ForEach(StudioPreviewQuality.allCases) { q in
                         Text(q.label).tag(q)
                     }
                 }
                 Toggle("移动时保持高清背景", isOn: $vm.crispMotion)
-                Toggle("硬件原生 XDR HDR 预览", isOn: $vm.trueHdrPreview)
+                Toggle("真 HDR 显示与导出", isOn: Binding(
+                    get: { vm.hdrEnabled },
+                    set: { vm.setHDREnabled($0) }
+                ))
                 Toggle(
                     "3D 实体材质 Beta（SceneKit PBR）",
                     isOn: Binding(

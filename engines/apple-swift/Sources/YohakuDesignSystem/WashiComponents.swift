@@ -127,8 +127,9 @@ public struct StudioSliderRow: View {
                 Spacer()
                 Text(valueText(value))
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
                     .foregroundStyle(.primary)
-                    .contentTransition(.numericText())
+                    .frame(minWidth: 44, alignment: .trailing)
             }
             Group {
                 if let step {

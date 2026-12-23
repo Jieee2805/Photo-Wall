@@ -161,9 +161,7 @@ struct MomentsPreviewSheetView: View {
     }
 
     private func buildTiles() {
-        let baseCI = vm.previewSDRImageForMoments
-        guard let ci = baseCI, ci.extent.width > 0, ci.extent.height > 0,
-              let cgFull = YohakuEngineAPI.sharedCIContext.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: YohakuEngineAPI.displayP3) else {
+        guard let cgFull = vm.renderMomentsSnapshotCGImage(maxEdge: 1600) else {
             return
         }
         let rCuts = vm.boolValue("slice", "enabled") ? [0.0] + vm.doubleArray("slice", "rowCuts") + [1.0] : (0...3).map { Double($0) / 3.0 }

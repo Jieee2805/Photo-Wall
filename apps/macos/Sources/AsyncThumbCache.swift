@@ -41,8 +41,8 @@ struct AsyncThumbImage: View {
 
     var body: some View {
         Group {
-            if let image = image ?? url.flatMap({ AsyncThumbCache.cached(for: $0.path) }) {
-                Image(nsImage: image)
+            if let img = url.flatMap({ AsyncThumbCache.cached(for: $0.path) }) ?? image {
+                Image(nsImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
@@ -58,7 +58,9 @@ struct AsyncThumbImage: View {
                 image = hit
                 return
             }
-            image = await AsyncThumbCache.load(path: path)
+            if let loaded = await AsyncThumbCache.load(path: path) {
+                image = loaded
+            }
         }
     }
 }

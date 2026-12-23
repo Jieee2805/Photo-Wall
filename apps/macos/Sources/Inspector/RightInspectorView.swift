@@ -32,11 +32,6 @@ struct RightInspectorView: View {
                 selection: $vm.rightTab
             )
             .padding(10)
-            .onChange(of: vm.rightTab) { _, next in
-                if next == .tone {
-                    vm.ensureSplitBuffersForTone()
-                }
-            }
 
             Divider()
 

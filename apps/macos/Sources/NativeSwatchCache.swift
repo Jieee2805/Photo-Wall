@@ -45,7 +45,7 @@ struct NativeSwatchImageView: View {
 
     var body: some View {
         Group {
-            if let img = image ?? NativeSwatchCache.cached(key: cacheKey) {
+            if let img = NativeSwatchCache.cached(key: cacheKey) ?? image {
                 Image(nsImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -61,7 +61,9 @@ struct NativeSwatchImageView: View {
                 image = hit
                 return
             }
-            image = await NativeSwatchCache.renderOffMain(key: cacheKey, work: render)
+            if let rendered = await NativeSwatchCache.renderOffMain(key: cacheKey, work: render) {
+                image = rendered
+            }
         }
     }
 }

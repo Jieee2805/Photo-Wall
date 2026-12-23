@@ -181,17 +181,17 @@ struct MaterialInspectorView: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                         ForEach(vm.catalog.surfaces) { s in
                             let active = vm.stringValue("photowall", "surface", default: "warmFelt") == s.id
-                            let tint = active ? vm.stringValue("photowall", "surfaceTint", default: s.defaultTint ?? "#EDE6DA") : (s.defaultTint ?? "#EDE6DA")
+                            let previewTint = s.defaultTint ?? "#EDE6DA"
                             StudioThumbnailTile(title: s.label, subtitle: s.jpLabel, isSelected: active) {
                                 vm.mutateDocument { doc in
                                     var pw = (doc["photowall"] as? [String: Any]) ?? [:]
                                     pw["surface"] = s.id
-                                    pw["surfaceTint"] = s.defaultTint ?? "#EDE6DA"
+                                    pw["surfaceTint"] = previewTint
                                     doc["photowall"] = pw
                                 }
                             } preview: {
-                                NativeSwatchImageView(cacheKey: "surf|\(s.id)|\(tint)", fallbackHex: tint, height: 40) {
-                                    YohakuEngineAPI.renderSurfaceSwatch(surface: s.id, tintHex: tint, width: 180, height: 108)
+                                NativeSwatchImageView(cacheKey: "surf|\(s.id)|\(previewTint)", fallbackHex: previewTint, height: 40) {
+                                    YohakuEngineAPI.renderSurfaceSwatch(surface: s.id, tintHex: previewTint, width: 180, height: 108)
                                 }
                             }
                         }
@@ -300,7 +300,6 @@ struct MaterialInspectorView: View {
                         ForEach(vm.catalog.frames) { f in
                             let active = mixOn ? pool.contains(f.id) : (vm.stringValue("photowall", "frame", default: "galleryMat") == f.id)
                             let paperHex = vm.stringValue("photowall", "frameColor", default: "#FCF9F2")
-                            let bw = vm.doubleValue("photowall", "frameBorderWidth", default: 1.0)
                             StudioThumbnailTile(title: f.label, subtitle: f.jpLabel, isSelected: active) {
                                 if mixOn {
                                     vm.togglePoolItem("photowall", "selectedFrames", item: f.id)
@@ -308,10 +307,9 @@ struct MaterialInspectorView: View {
                                     vm.setNestedValue("photowall", "frame", f.id)
                                 }
                             } preview: {
-                                let bwKey = String(format: "%.2f", bw)
                                 let sp = samplePhotoPath
-                                NativeSwatchImageView(cacheKey: "frame|\(f.id)|\(paperHex)|\(bwKey)|\(sp ?? "")", fallbackHex: paperHex, height: 58) {
-                                    YohakuEngineAPI.renderFrameSwatch(frame: f.id, paperHex: paperHex, borderWidth: bw, samplePhotoPath: sp, width: 240, height: 144)
+                                NativeSwatchImageView(cacheKey: "frame|\(f.id)|\(paperHex)|\(sp ?? "")", fallbackHex: paperHex, height: 58) {
+                                    YohakuEngineAPI.renderFrameSwatch(frame: f.id, paperHex: paperHex, borderWidth: 1.0, samplePhotoPath: sp, width: 240, height: 144)
                                 }
                             }
                         }

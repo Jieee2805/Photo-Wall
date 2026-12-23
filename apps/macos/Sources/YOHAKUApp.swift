@@ -43,8 +43,7 @@ struct YOHAKUApp: App {
                     .keyboardShortcut("v", modifiers: [])
                 Divider()
                 Button("对比原片（切换）") {
-                    vm.hdrPassthrough.toggle()
-                    if vm.hdrPassthrough { vm.ensureSplitBuffersForTone() }
+                    vm.setHdrPassthrough(!vm.hdrPassthrough)
                 }
                 .keyboardShortcut("\\", modifiers: [])
                 Button("实况预览开关") { vm.toggleLivePreviewAll() }

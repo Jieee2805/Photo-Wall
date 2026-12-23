@@ -142,14 +142,12 @@ struct StudioWorkspaceView: View {
                     .help("开启/关闭画布实况视频预览（最多16路）")
 
                     Button {
-                        let next = !vm.hdrEnabled
-                        vm.setNestedValue("tone", "hdrEnabled", next)
-                        vm.trueHdrPreview = next
+                        vm.setHDREnabled(!vm.hdrEnabled)
                     } label: {
                         Label(vm.hdrEnabled ? "HDR" : "SDR", systemImage: vm.hdrEnabled ? "sun.max.fill" : "sun.max")
                     }
                     .tint(vm.hdrEnabled ? YohakuTheme.hdrAccent : .secondary)
-                    .help("切换 Metal XDR 真 HDR 渲染开关")
+                    .help("切换真 HDR / SDR 显示与导出")
                 }
 
                 if #available(macOS 26.0, *) {
@@ -250,11 +248,11 @@ struct StudioWorkspaceView: View {
             Text("预览设置").font(.system(size: 12.5, weight: .semibold))
             StudioSegmentedControl(
                 options: StudioPreviewQuality.allCases.map { .init(id: $0, label: $0.label) },
-                selection: $vm.previewQuality
+                selection: Binding(
+                    get: { vm.previewQuality },
+                    set: { vm.setPreviewQuality($0) }
+                )
             )
-            .onChange(of: vm.previewQuality) { _, _ in
-                vm.scheduleLayoutAndRender(isInteractiveDrag: false)
-            }
             StudioSwitchRow("移动时保持高清背景", note: "缩放平移时保留 Retina 清晰度", isOn: $vm.crispMotion)
             StudioSwitchRow(
                 "3D 实体材质 Beta",

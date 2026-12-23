@@ -70,27 +70,13 @@ enum StudioPreviewQuality: String, CaseIterable, Identifiable {
         case .original: return "原图"
         }
     }
-    var usesRealSources: Bool {
-        self != .fast
+    var engineQuality: InteractivePreviewQuality {
+        switch self {
+        case .fast: return .fast
+        case .hd: return .hd
+        case .original: return .original
+        }
     }
-}
-
-struct SplitPreviewBuffers: @unchecked Sendable {
-    var background: CIImage
-    var photosHDR: CIImage
-    var photosSDR: CIImage
-    var foreground: CIImage
-    var atmosphereShadow: CIImage?
-    var atmosphereLight: CIImage?
-    var topChrome: CIImage
-    var scale: Double
-}
-
-struct ViewportTileBuffer: @unchecked Sendable {
-    var image: CIImage
-    var logicalRect: CGRect
-    var scale: Double
-    var isHDR: Bool
 }
 
 struct BackgroundRenderOutput: @unchecked Sendable {
@@ -101,10 +87,7 @@ struct BackgroundRenderOutput: @unchecked Sendable {
     var logicalSize: CGSize
     var exportDims: ExportDimensionsModel?
     var slices: [SliceRectModel]
-    var previewImage: CIImage?
-    var previewIsHDR: Bool
-    var previewScale: Double
-    var splitBuffers: SplitPreviewBuffers?
+    var manifestData: Data
     var planGrades: PlanGradesSummary?
     var atlasPlaces: AtlasPlaceNamesResult?
     var docJSON: String
@@ -112,8 +95,9 @@ struct BackgroundRenderOutput: @unchecked Sendable {
 
 @Observable
 final class StudioViewModel {
-    // MARK: - Isolated 120Hz Viewport State (sidebars/toolbar do NOT observe this!)
+    // MARK: - Isolated 120Hz Viewport State & Decoupled Metal Scene Renderer
     let viewport = CanvasViewportState()
+    @ObservationIgnored private(set) var sceneRenderer: InteractiveSceneRenderer!
 
     // MARK: - Core Services
     private var coreRuntime: CoreLogicRuntime?
@@ -122,13 +106,10 @@ final class StudioViewModel {
     private let projectStore = ProjectStoreService()
     private var hotReloadWatcher: SharedCoreFileWatcher?
     private var renderTask: Task<Void, Never>?
-    private var splitTask: Task<Void, Never>?
-    private var viewportTileTask: Task<Void, Never>?
+    private var hdrWarmTask: Task<Void, Never>?
     private var atlasProofTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var renderRevision: Int = 0
-    private var splitRevision: Int = 0
-    private var tileRevision: Int = 0
     private var isPreviewMode: Bool = false
     private var activeSecurityURL: URL?
 
@@ -138,6 +119,8 @@ final class StudioViewModel {
 
     // MARK: - Library & Scan State
     var photos: [PhotoAssetModel] = []
+    var sampleThumbURLs: [URL] = []
+    var availableMonths: [String] = []
     var stats: LibraryStatsModel = .init()
     var isScanning: Bool = false
     var scanProgressText: String = ""
@@ -163,15 +146,8 @@ final class StudioViewModel {
     var pastDocs: [String] = []
     var futureDocs: [String] = []
 
-    // MARK: - Single-Channel Zero-Readback GPU Preview Buffers
-    var splitBuffers: SplitPreviewBuffers?
-    var previewImage: CIImage?
-    var previewImageIsHDR: Bool = true
-    var viewportTile: ViewportTileBuffer?
+    // MARK: - Canvas Logical Size
     var previewLogicalSize: CGSize = CGSize(width: 2400, height: 1800)
-    var isRenderingPreview: Bool = false
-    var isRenderingTile: Bool = false
-    var previewScaleUsed: Double = 0.5
 
     // MARK: - Live GPU Tone Dragging
     var isDraggingTone: Bool = false
@@ -187,7 +163,6 @@ final class StudioViewModel {
     var cleanPreview: Bool = false
     var previewQuality: StudioPreviewQuality = .hd
     var crispMotion: Bool = true
-    var trueHdrPreview: Bool = true
     var hdrPassthrough: Bool = false
     var selectedPhotoId: String?
     var selectedStickerId: String?
@@ -227,13 +202,28 @@ final class StudioViewModel {
     // MARK: - Cache Info
     var cacheSizeBytes: Int64 = 0
 
-    // Snapshot for Moments sheet (only built on demand)
-    var previewSDRImageForMoments: CIImage? {
-        previewImage
+    // On-demand SDR snapshot for Moments sheet
+    func renderMomentsSnapshotCGImage(maxEdge: Int = 1600) -> CGImage? {
+        sceneRenderer.renderSnapshotSDR(maxEdge: maxEdge)
     }
 
     init(previewMode: Bool = false) {
         self.isPreviewMode = previewMode
+        let libSvc = previewMode ? nil : PhotoLibraryService()
+        self.libraryService = libSvc
+        self.sceneRenderer = InteractiveSceneRenderer(
+            cacheDirURL: libSvc?.cacheDirectoryURL,
+            onNeedsDisplay: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.viewport.sceneRevision &+= 1
+                }
+            },
+            onActivityChange: { [weak self] active in
+                Task { @MainActor [weak self] in
+                    self?.viewport.isRenderingActivity = active
+                }
+            }
+        )
         if previewMode { return }
         bootstrapCore()
     }
@@ -243,7 +233,9 @@ final class StudioViewModel {
         do {
             let runtime = try CoreLogicRuntime.discover(bundle: .main, fallbackWorkspaceRoots: workspaceRoots)
             self.coreRuntime = runtime
-            self.libraryService = PhotoLibraryService()
+            let libSvc = self.libraryService ?? PhotoLibraryService()
+            self.libraryService = libSvc
+            self.sceneRenderer.pyramid.setCacheDirectory(libSvc.cacheDirectoryURL)
             self.exportService = ExportService(core: runtime)
             self.catalog = try runtime.loadCatalogMetadata()
             let defaultJSON = try runtime.createDefaultDocumentJSON(folderPath: "")
@@ -309,7 +301,7 @@ final class StudioViewModel {
     var heroIds: [String] { (documentDict["heroIds"] as? [String]) ?? [] }
     var hiddenIds: [String] { (documentDict["hiddenIds"] as? [String]) ?? [] }
     var hdrEnabled: Bool { boolValue("tone", "hdrEnabled", default: true) }
-    var effectiveHDR: Bool { hdrEnabled && trueHdrPreview && !hdrPassthrough }
+    var effectiveHDR: Bool { hdrEnabled && !hdrPassthrough }
 
     var folderDisplayName: String {
         loadedFolderPath.isEmpty ? "未载入" : URL(fileURLWithPath: loadedFolderPath).lastPathComponent
@@ -399,7 +391,36 @@ final class StudioViewModel {
         setNestedValue(section, key, value, pushHistory: commit, rerender: true, isInteractiveDrag: !commit)
     }
 
-    /// Updates a tone slider with 0ms live GPU redraw during drag and commits full render on release.
+    /// Instant `< 1ms` HDR ↔ SDR toggle. Never re-runs layout or re-decodes originals!
+    func setHDREnabled(_ enabled: Bool) {
+        mutateDocument(pushHistory: true, rerender: false) { doc in
+            var tone = (doc["tone"] as? [String: Any]) ?? [:]
+            tone["hdrEnabled"] = enabled
+            doc["tone"] = tone
+        }
+        sceneRenderer.setUseHDR(enabled)
+        viewport.sceneRevision &+= 1
+        // Quietly keep documentJSON in sync for undo/save without triggering re-render
+        if let json = try? JSONHelpers.stringify(documentDict) {
+            documentJSON = json
+        }
+    }
+
+    /// Instant `< 1ms` preview quality switch.
+    func setPreviewQuality(_ quality: StudioPreviewQuality) {
+        previewQuality = quality
+        sceneRenderer.setPreviewQuality(quality.engineQuality)
+        viewport.sceneRevision &+= 1
+    }
+
+    /// Instant `< 1ms` original-photo bypass toggle (`\`).
+    func setHdrPassthrough(_ enabled: Bool) {
+        hdrPassthrough = enabled
+        sceneRenderer.setHdrPassthrough(enabled)
+        viewport.sceneRevision &+= 1
+    }
+
+    /// Updates a tone slider at 120fps directly in GPU memory (0ms layout rebuild!).
     func setToneValueLive(_ key: String, _ value: Any, commit: Bool = false) {
         var copy = documentDict
         var tone = (copy["tone"] as? [String: Any]) ?? [:]
@@ -407,13 +428,21 @@ final class StudioViewModel {
         copy["tone"] = tone
         documentDict = copy
         syncLiveToneJSON()
+        isDraggingTone = !commit
+        sceneRenderer.setLiveTone(toneJSON: liveToneJSON, isDragging: !commit)
+        viewport.sceneRevision &+= 1
         if commit {
-            isDraggingTone = false
-            scheduleLayoutAndRender(isInteractiveDrag: false)
-        } else {
-            isDraggingTone = true
-            if splitBuffers == nil {
-                ensureSplitBuffersForTone()
+            if !documentJSON.isEmpty && documentJSON != "{}" {
+                pastDocs.append(documentJSON)
+                if pastDocs.count > 40 { pastDocs.removeFirst() }
+                futureDocs.removeAll()
+            }
+            if let json = try? JSONHelpers.stringify(documentDict) {
+                documentJSON = json
+            }
+            let needsPlanRefresh = (key == "autoBalance" || key == "autoLift" || key == "autoColor" || key == "hdrBalance")
+            if needsPlanRefresh {
+                scheduleLayoutAndRender(isInteractiveDrag: false)
             }
         }
     }
@@ -464,8 +493,6 @@ final class StudioViewModel {
 
     func setStyle(_ newStyleId: String) {
         mutateDocument { $0["styleId"] = newStyleId }
-        splitBuffers = nil
-        viewportTile = nil
         viewport.fitTrigger += 1
     }
 
@@ -493,8 +520,6 @@ final class StudioViewModel {
                 await MainActor.run {
                     guard let self else { return }
                     self.applyRawDocument(nextJSON, pushHistory: true, rerender: true)
-                    self.splitBuffers = nil
-                    self.viewportTile = nil
                     self.viewport.fitTrigger += 1
                     let name = self.catalog.moodboards.first(where: { $0.id == id })?.name ?? id
                     self.showToast("已应用策展套装：\(name)")
@@ -520,8 +545,6 @@ final class StudioViewModel {
             canvas["aspectHeight"] = h
             doc["canvas"] = canvas
         }
-        splitBuffers = nil
-        viewportTile = nil
         viewport.fitTrigger += 1
     }
 
@@ -633,6 +656,46 @@ final class StudioViewModel {
             if entry.isEmpty { all.removeValue(forKey: id) } else { all[id] = entry }
             doc["overrides"] = all
         }
+    }
+
+    /// Synchronously patches `placed` and `sceneRenderer` on drag/resize/rotate/crop commit
+    /// so the card NEVER snaps back while updating undo history cleanly.
+    func commitPhotoTransform(id: String, changes: [String: Any], pushHistory: Bool = true) {
+        let nx = (changes["x"] as? NSNumber)?.doubleValue
+        let ny = (changes["y"] as? NSNumber)?.doubleValue
+        let nw = (changes["width"] as? NSNumber)?.doubleValue
+        let nh = (changes["height"] as? NSNumber)?.doubleValue
+        let nrot = (changes["rotation"] as? NSNumber)?.doubleValue
+        let ncx = (changes["cropX"] as? NSNumber)?.doubleValue
+        let ncy = (changes["cropY"] as? NSNumber)?.doubleValue
+        let ncz = (changes["cropZoom"] as? NSNumber)?.doubleValue
+
+        if let idx = placed.firstIndex(where: { $0.photoId == id }) {
+            if let nx { placed[idx].x = nx }
+            if let ny { placed[idx].y = ny }
+            if let nw { placed[idx].width = nw }
+            if let nh { placed[idx].height = nh }
+            if let nrot { placed[idx].rotation = nrot }
+            if let ncx { placed[idx].cropX = ncx }
+            if let ncy { placed[idx].cropY = ncy }
+            if let ncz { placed[idx].cropZoom = ncz }
+        }
+        sceneRenderer.patchPlacedPhoto(
+            photoId: id, x: nx, y: ny, width: nw, height: nh,
+            rotation: nrot, cropX: ncx, cropY: ncy, cropZoom: ncz
+        )
+
+        var optChanges: [String: Any?] = [:]
+        for (k, v) in changes { optChanges[k] = v }
+        let needsFullRelayout = !stringValue(styleId, "digits").isEmpty || boolValue(atlasSectionKey(), "showRoute")
+        updatePhotoOverride(id: id, changes: optChanges, pushHistory: pushHistory, rerender: needsFullRelayout)
+        if !needsFullRelayout {
+            if let json = try? JSONHelpers.stringify(documentDict) { documentJSON = json }
+            if let pData = try? JSONEncoder().encode(placed) {
+                placedJSON = String(decoding: pData, as: UTF8.self)
+            }
+        }
+        viewport.sceneRevision &+= 1
     }
 
     func resetPhotoOverride(id: String) {
@@ -1027,22 +1090,29 @@ final class StudioViewModel {
                     }
                 }
                 let (pJSON, pData) = await Self.encodePhotosOffMain(scanned)
+                self.hdrWarmTask?.cancel()
                 YohakuEngineAPI.clearPreviewImageCache()
+                self.sceneRenderer.clearAllCaches()
                 AsyncThumbCache.clearAll()
                 NativeSwatchCache.clearAll()
                 self.photos = scanned
                 self.cachedPhotosJSON = pJSON
                 self.cachedPhotosData = pData
+                self.sampleThumbURLs = scanned.prefix(6).compactMap { self.thumbnail320URL(for: $0.id) }
+                self.availableMonths = Self.computeAvailableMonths(from: scanned)
                 self.stats = LibraryStatsModel.compute(from: scanned)
                 self.loadedFolderPath = url.path
                 self.isScanning = false
                 self.libraryPage = 0
-                self.splitBuffers = nil
-                self.viewportTile = nil
                 self.mutateDocument(pushHistory: false) { $0["folderPath"] = url.path }
                 self.viewport.fitTrigger += 1
                 self.refreshCacheSize()
                 self.showToast("已载入 \(scanned.count) 张照片（HDR \(self.stats.hdrCount) · 实况 \(self.stats.liveCount)）")
+
+                // Silently build missing Tier-0 480px HDR disk caches in background
+                self.hdrWarmTask = Task.detached(priority: .utility) { [libraryService] in
+                    _ = await libraryService.ensureHDRThumbnails(for: scanned, maxEdge: 480)
+                }
             } catch {
                 self.isScanning = false
                 self.scanError = error.localizedDescription
@@ -1060,7 +1130,7 @@ final class StudioViewModel {
 
     // MARK: - Filtered & Sorted Library
 
-    var availableMonths: [String] {
+    private static func computeAvailableMonths(from photos: [PhotoAssetModel]) -> [String] {
         var set = Set<String>()
         for p in photos {
             if let dt = p.dateTaken, dt.count >= 7 {
@@ -1110,7 +1180,7 @@ final class StudioViewModel {
         try? await libraryService?.thumbnailURL(for: asset, maxEdge: maxEdge, wantHDR: wantHDR)
     }
 
-    // MARK: - Single-Channel Zero-Readback GPU Preview Pipeline
+    // MARK: - Decoupled Multi-Layer Scene Manifest Pipeline
 
     func recomputeLayoutAndRender() {
         scheduleLayoutAndRender(isInteractiveDrag: false)
@@ -1125,51 +1195,22 @@ final class StudioViewModel {
         let docDataSnapshot = (try? JSONSerialization.data(withJSONObject: documentDict)) ?? Data(documentJSON.utf8)
         let photosJSON = cachedPhotosJSON
         let photosData = cachedPhotosData
-        let photosList = photos
-        let activeHDR = effectiveHDR
-        let useRealSources = previewQuality.usesRealSources
-        let quality = previewQuality
-        let drawableLong = Double(max(viewport.drawableSize.width, viewport.drawableSize.height))
-        let needSplit = (rightTab == .tone)
-        let librarySvc = libraryService
+        let activeHDR = hdrEnabled
         let atlasSecKey = atlasSectionKey()
         let showAtlas = boolValue(atlasSecKey, "showRoute")
 
-        isRenderingPreview = true
-
         renderTask = Task { [weak self] in
-            let waitMs: UInt64 = isInteractiveDrag ? 16 : 35
+            let waitMs: UInt64 = isInteractiveDrag ? 16 : 30
             try? await Task.sleep(for: .milliseconds(waitMs))
             guard !Task.isCancelled else { return }
 
-            // Only use 480px HDR thumbs in `.fast` mode; `.hd`/`.original` read real source files directly (ZERO blurry thumbs320!)
-            var overrides: [String: String] = [:]
-            if !useRealSources, let librarySvc {
-                let rawMap = await librarySvc.existingPreviewPathMap(for: photosList, preferEdge: 480)
-                // Only keep entries pointing to 480hdr cache; otherwise let cachedLoadCIImage decode sharp bucket from real file
-                overrides = rawMap.filter { $0.value.contains("thumbs480hdr") }
-            }
-            guard !Task.isCancelled else { return }
-
-            let targetMaxEdge: Double = {
-                if isInteractiveDrag { return 1150.0 }
-                switch quality {
-                case .fast: return max(1800.0, drawableLong)
-                case .hd: return max(2800.0, min(3800.0, drawableLong * 1.25))
-                case .original: return max(3600.0, min(4400.0, drawableLong * 1.5))
-                }
-            }()
-
             do {
-                let output = try await Self.computeAndRenderOffMain(
+                let output = try await Self.computeManifestOffMain(
                     coreRuntime: coreRuntime,
                     docData: docDataSnapshot,
                     photosJSON: photosJSON,
                     photosData: photosData,
                     activeHDR: activeHDR,
-                    targetMaxEdge: targetMaxEdge,
-                    overrides: overrides,
-                    includeSplit: needSplit && !isInteractiveDrag,
                     includeAtlas: showAtlas
                 )
                 guard !Task.isCancelled else { return }
@@ -1186,36 +1227,22 @@ final class StudioViewModel {
                     self.cachedSlices = output.slices
                     if let pg = output.planGrades { self.cachedPlanGrades = pg }
                     if let ap = output.atlasPlaces { self.cachedAtlasPlaces = ap }
-                    if let split = output.splitBuffers { self.splitBuffers = split }
-                    if let img = output.previewImage {
-                        self.previewImage = img
-                        self.previewImageIsHDR = output.previewIsHDR
-                        self.previewScaleUsed = output.previewScale
-                    }
-                    if !isInteractiveDrag {
-                        self.viewportTile = nil
-                    }
-                    self.isRenderingPreview = false
+                    try? self.sceneRenderer.updateScene(manifestJSON: output.manifestData)
+                    self.viewport.sceneRevision &+= 1
                 }
             } catch {
-                await MainActor.run {
-                    guard let self, self.renderRevision == rev else { return }
-                    self.isRenderingPreview = false
-                }
+                // Keep last valid frame visible on transient cancellation/error
             }
         }
     }
 
     @concurrent
-    private static func computeAndRenderOffMain(
+    private static func computeManifestOffMain(
         coreRuntime: CoreLogicRuntime,
         docData: Data,
         photosJSON: String,
         photosData: Data,
         activeHDR: Bool,
-        targetMaxEdge: Double,
-        overrides: [String: String],
-        includeSplit: Bool,
         includeAtlas: Bool
     ) async throws -> BackgroundRenderOutput {
         let docDict = (try JSONSerialization.jsonObject(with: docData) as? [String: Any]) ?? [:]
@@ -1247,14 +1274,11 @@ final class StudioViewModel {
             atlasPlaces = try? coreRuntime.atlasPlaceNames(photosJSON: photosJSON, atlasJSON: atlasJSON)
         }
 
-        let longLogical = max(layout.logicalWidth, layout.logicalHeight)
-        let scale = max(0.18, min(1.0, targetMaxEdge / max(1.0, longLogical)))
-        let tileW = max(1, Int(round(layout.logicalWidth * scale)))
-        let tileH = max(1, Int(round(layout.logicalHeight * scale)))
-
+        let lw = max(1.0, layout.logicalWidth)
+        let lh = max(1.0, layout.logicalHeight)
         let placedObj = try JSONSerialization.jsonObject(with: Data(layout.placedJSON.utf8))
         let decorObj = try JSONSerialization.jsonObject(with: Data(layout.decorationsJSON.utf8))
-        var params: [String: Any] = [
+        let params: [String: Any] = [
             "request": [
                 "document": docDict,
                 "photos": photosObj,
@@ -1268,257 +1292,26 @@ final class StudioViewModel {
                 "videoChoreography": "wave",
                 "videoTransfer": "pq",
             ],
-            "exportScale": scale,
-            "tileRect": ["x": 0, "y": 0, "width": tileW, "height": tileH],
-            "outputPath": "/tmp/yohaku_preview_unused.jpg",
+            "exportScale": 1.0,
+            "tileRect": ["x": 0, "y": 0, "width": Int(round(lw)), "height": Int(round(lh))],
+            "outputPath": "/tmp/yohaku_scene_unused.jpg",
             "format": "uhdr-jpeg",
             "useHDR": activeHDR,
         ]
-        if !overrides.isEmpty { params["assetPathOverrides"] = overrides }
         let manifestJSON = try coreRuntime.buildSceneManifestJSON(paramsJSON: JSONHelpers.stringify(params))
-        let manifestData = Data(manifestJSON.utf8)
-
-        let previewImg = try YohakuEngineAPI.renderInteractivePreview(
-            manifestJSON: manifestData,
-            activeHDR: activeHDR,
-            useImageCache: true
-        )
-
-        var buf: SplitPreviewBuffers?
-        if includeSplit {
-            let split = try YohakuEngineAPI.renderSplitPreviewLayers(
-                manifestJSON: manifestData,
-                activeHDR: activeHDR,
-                useImageCache: true
-            )
-            buf = SplitPreviewBuffers(
-                background: split.background,
-                photosHDR: split.photosHDR,
-                photosSDR: split.photosSDR,
-                foreground: split.foreground,
-                atmosphereShadow: split.atmosphereShadow,
-                atmosphereLight: split.atmosphereLight,
-                topChrome: split.topChrome,
-                scale: scale
-            )
-        }
 
         return BackgroundRenderOutput(
             placed: layout.placed,
             placedJSON: layout.placedJSON,
             decorationsJSON: layout.decorationsJSON,
             decorationsSummary: decorSummary,
-            logicalSize: CGSize(width: layout.logicalWidth, height: layout.logicalHeight),
+            logicalSize: CGSize(width: lw, height: lh),
             exportDims: dims,
             slices: slices,
-            previewImage: previewImg,
-            previewIsHDR: activeHDR,
-            previewScale: scale,
-            splitBuffers: buf,
+            manifestData: Data(manifestJSON.utf8),
             planGrades: planGrades,
             atlasPlaces: atlasPlaces,
             docJSON: docJSON
-        )
-    }
-
-    func ensureSplitBuffersForTone() {
-        guard !isPreviewMode, let coreRuntime, !photos.isEmpty, splitBuffers == nil else { return }
-        splitRevision += 1
-        let rev = splitRevision
-        splitTask?.cancel()
-
-        let docDataSnapshot = (try? JSONSerialization.data(withJSONObject: documentDict)) ?? Data(documentJSON.utf8)
-        let photosData = cachedPhotosData
-        let placedStr = placedJSON
-        let decorStr = decorationsJSON
-        let activeHDR = effectiveHDR
-        let lw = Double(previewLogicalSize.width)
-        let lh = Double(previewLogicalSize.height)
-        let drawableLong = Double(max(viewport.drawableSize.width, viewport.drawableSize.height))
-        let targetMaxEdge = max(2000.0, min(3000.0, drawableLong))
-        let scale = max(0.18, min(1.0, targetMaxEdge / max(1.0, max(lw, lh))))
-        let tileW = max(1, Int(round(lw * scale)))
-        let tileH = max(1, Int(round(lh * scale)))
-
-        splitTask = Task { [weak self] in
-            let buf = await Self.renderSplitOnlyOffMain(
-                coreRuntime: coreRuntime,
-                docData: docDataSnapshot,
-                photosData: photosData,
-                placedJSON: placedStr,
-                decorationsJSON: decorStr,
-                activeHDR: activeHDR,
-                scale: scale,
-                tileW: tileW,
-                tileH: tileH
-            )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self, self.splitRevision == rev else { return }
-                self.splitBuffers = buf
-            }
-        }
-    }
-
-    @concurrent
-    private static func renderSplitOnlyOffMain(
-        coreRuntime: CoreLogicRuntime,
-        docData: Data,
-        photosData: Data,
-        placedJSON: String,
-        decorationsJSON: String,
-        activeHDR: Bool,
-        scale: Double,
-        tileW: Int,
-        tileH: Int
-    ) async -> SplitPreviewBuffers? {
-        guard let docDict = (try? JSONSerialization.jsonObject(with: docData) as? [String: Any]),
-              let photosObj = (try? JSONSerialization.jsonObject(with: photosData) as? [[String: Any]]),
-              let placedObj = try? JSONSerialization.jsonObject(with: Data(placedJSON.utf8)),
-              let decorObj = try? JSONSerialization.jsonObject(with: Data(decorationsJSON.utf8)) else { return nil }
-        let params: [String: Any] = [
-            "request": [
-                "document": docDict,
-                "photos": photosObj,
-                "placed": placedObj,
-                "decorations": decorObj,
-                "staticFormats": ["uhdr-jpeg"],
-                "liveFormats": [],
-                "jpegQuality": 0.9,
-                "videoMaxEdgePx": 1080,
-                "videoDurationSec": 3.0,
-                "videoChoreography": "wave",
-                "videoTransfer": "pq",
-            ],
-            "exportScale": scale,
-            "tileRect": ["x": 0, "y": 0, "width": tileW, "height": tileH],
-            "outputPath": "/tmp/yohaku_split_unused.jpg",
-            "format": "uhdr-jpeg",
-            "useHDR": activeHDR,
-        ]
-        guard let manifestJSON = try? coreRuntime.buildSceneManifestJSON(paramsJSON: (try? JSONHelpers.stringify(params)) ?? "{}"),
-              let split = try? YohakuEngineAPI.renderSplitPreviewLayers(manifestJSON: Data(manifestJSON.utf8), activeHDR: activeHDR, useImageCache: true) else {
-            return nil
-        }
-        return SplitPreviewBuffers(
-            background: split.background,
-            photosHDR: split.photosHDR,
-            photosSDR: split.photosSDR,
-            foreground: split.foreground,
-            atmosphereShadow: split.atmosphereShadow,
-            atmosphereLight: split.atmosphereLight,
-            topChrome: split.topChrome,
-            scale: scale
-        )
-    }
-
-    /// Viewport-culled crisp Retina tile rendered straight from REAL full-resolution source photos into GPU MTLTexture.
-    func requestViewportTile(logicalRect: CGRect, targetScale: Double) {
-        guard !isPreviewMode, let coreRuntime, !photos.isEmpty else { return }
-        let clampedRect = logicalRect.intersection(CGRect(origin: .zero, size: previewLogicalSize))
-        guard clampedRect.width >= 20, clampedRect.height >= 20 else { return }
-        let tileScale = max(previewScaleUsed, min(2.0, targetScale))
-        if let existing = viewportTile,
-           existing.isHDR == effectiveHDR,
-           existing.logicalRect.contains(clampedRect.insetBy(dx: 8, dy: 8)),
-           abs(existing.scale - tileScale) < 0.08 {
-            return
-        }
-
-        tileRevision += 1
-        let rev = tileRevision
-        viewportTileTask?.cancel()
-
-        let docDataSnapshot = (try? JSONSerialization.data(withJSONObject: documentDict)) ?? Data(documentJSON.utf8)
-        let photosData = cachedPhotosData
-        let placedStr = placedJSON
-        let decorStr = decorationsJSON
-        let activeHDR = effectiveHDR
-
-        let tx = max(0, Int(floor(clampedRect.minX * tileScale)))
-        let ty = max(0, Int(floor(clampedRect.minY * tileScale)))
-        let tw = max(1, min(3200, Int(ceil(clampedRect.width * tileScale))))
-        let th = max(1, min(3200, Int(ceil(clampedRect.height * tileScale))))
-        let actualLogical = CGRect(
-            x: Double(tx) / tileScale,
-            y: Double(ty) / tileScale,
-            width: Double(tw) / tileScale,
-            height: Double(th) / tileScale
-        )
-
-        isRenderingTile = true
-        viewportTileTask = Task { [weak self] in
-            do {
-                let img = try await Self.renderTileOffMain(
-                    coreRuntime: coreRuntime,
-                    docData: docDataSnapshot,
-                    photosData: photosData,
-                    placedJSON: placedStr,
-                    decorationsJSON: decorStr,
-                    activeHDR: activeHDR,
-                    tileScale: tileScale,
-                    tx: tx, ty: ty, tw: tw, th: th
-                )
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard let self, self.tileRevision == rev else { return }
-                    self.viewportTile = ViewportTileBuffer(
-                        image: img,
-                        logicalRect: actualLogical,
-                        scale: tileScale,
-                        isHDR: activeHDR
-                    )
-                    self.isRenderingTile = false
-                }
-            } catch {
-                await MainActor.run {
-                    guard let self, self.tileRevision == rev else { return }
-                    self.isRenderingTile = false
-                }
-            }
-        }
-    }
-
-    @concurrent
-    private static func renderTileOffMain(
-        coreRuntime: CoreLogicRuntime,
-        docData: Data,
-        photosData: Data,
-        placedJSON: String,
-        decorationsJSON: String,
-        activeHDR: Bool,
-        tileScale: Double,
-        tx: Int, ty: Int, tw: Int, th: Int
-    ) async throws -> CIImage {
-        let docDict = (try JSONSerialization.jsonObject(with: docData) as? [String: Any]) ?? [:]
-        let photosObj = (try JSONSerialization.jsonObject(with: photosData) as? [[String: Any]]) ?? []
-        let placedObj = try JSONSerialization.jsonObject(with: Data(placedJSON.utf8))
-        let decorObj = try JSONSerialization.jsonObject(with: Data(decorationsJSON.utf8))
-        let params: [String: Any] = [
-            "request": [
-                "document": docDict,
-                "photos": photosObj,
-                "placed": placedObj,
-                "decorations": decorObj,
-                "staticFormats": ["uhdr-jpeg"],
-                "liveFormats": [],
-                "jpegQuality": 0.92,
-                "videoMaxEdgePx": 1080,
-                "videoDurationSec": 3.0,
-                "videoChoreography": "wave",
-                "videoTransfer": "pq",
-            ],
-            "exportScale": tileScale,
-            "tileRect": ["x": tx, "y": ty, "width": tw, "height": th],
-            "outputPath": "/tmp/yohaku_tile_unused.jpg",
-            "format": "uhdr-jpeg",
-            "useHDR": activeHDR,
-        ]
-        let manifestJSON = try coreRuntime.buildSceneManifestJSON(paramsJSON: JSONHelpers.stringify(params))
-        return try YohakuEngineAPI.renderInteractivePreview(
-            manifestJSON: Data(manifestJSON.utf8),
-            activeHDR: activeHDR,
-            useImageCache: true
         )
     }
 
@@ -1681,6 +1474,7 @@ final class StudioViewModel {
         Task { [weak self] in
             try? await libraryService.clearCache()
             YohakuEngineAPI.clearPreviewImageCache()
+            self?.sceneRenderer.clearAllCaches()
             AsyncThumbCache.clearAll()
             NativeSwatchCache.clearAll()
             await MainActor.run {
