@@ -1,0 +1,515 @@
+// Run with node --import tsx --test scripts/print-regression.test.ts
+import '../server/cityDetail';
+import {atlasArt,mapPick} from '../shared/atlas';
+import {placeNames,sites} from '../shared/places';
+import {avoids,bounds} from '../shared/negativeSpace';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateLayout} from '../shared/layoutEngine';
+import {createDefaultDocument} from '../shared/palettes';
+import {decorationArt,filmArt,imprint,mountArt} from '../shared/printArt';
+import {planGrades,gradeFilters} from '../shared/colorGrading';
+import type {PhotoAsset} from '../shared/types';
+
+const photos:PhotoAsset[] = Array.from({length:324},(_,i)=>({
+  id:String(i),filePath:'',fileName:String(i),width:1200,height:900,fileSize:0,mtimeMs:0,
+  aspect:[1.5,1,.75,1.33][i%4],isHDR:true,isLive:false,headroom:3,
+  oklch:{l:[.22,.54,.58,.85][i%4],c:.06,h:(i*25)%360},dominantHex:'#556677',
+  dateTaken:'2026:'+String(i<125?1:2+i%11).padStart(2,'0')+':12',timestampMs:i,
+  gps:{lat:20+i%4,lng:i%2?179:-179},
+}));
+
+test('Smart exposure affects dark photos, keeps blacks anchored and leaves source settings intact',()=>{
+  const {tone}=createDefaultDocument();
+  assert.equal(planGrades(tone,photos).table.size,0);
+  const settings={...tone,autoLift:.7};
+  const plan=planGrades(settings,photos);
+  assert.equal(plan.lifted,81);
+  assert.ok(plan.table.get('0')!.shadows>0);
+  assert.equal(plan.table.has('3'),false);
+  const filters=gradeFilters(settings,photos);
+  assert.equal(filters.filter('3'),'none');
+  assert.notEqual(filters.filter('0'),'none');
+  assert.equal(filters.defs.size,1);
+  assert.equal([...filters.defs.values()][0].rTable[0],0);
+  assert.equal(settings.shadows,0);
+  assert.equal(planGrades({...tone,autoColor:.8},photos).lifted,0);
+});
+
+test('Both orientations reserve a separate lane for text and optical codes',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='film';
+  for(const orientation of ['horizontal','vertical'] as const){
+    Object.assign(doc.film,{orientation,rowsPerSheet:1,firstFrame:98,perforationScale:1.2,filmLabel:'長いフィルム名称 400'});
+    const {placed,decorations}=generateLayout(photos,doc);
+    assert.ok(decorations.length>1);
+    assert.equal(placed.length,324);
+    assert.equal(decorations[0].framePositions![0].num,98);
+    for(const d of decorations){
+      const vertical=orientation==='vertical';
+      const height=vertical?d.width:d.height;
+      const fp=d.framePositions![0];
+      const rim=(height-(vertical?fp.w:fp.h))/2;
+      const marks=filmArt(d,doc.film);
+      for(const m of marks){
+        if(m.kind==='type'){
+          assert.ok(m.y-m.h/2>=.56*rim && m.y+m.h/2<=height-.56*rim);
+          assert.ok(m.x>=m.w/2 && m.x+m.w/2<=(vertical?d.height:d.width));
+        }
+        if(m.kind==='box' && m.ink==='#D9AE68') assert.ok(m.y>.56*rim && m.y+m.h<rim);
+      }
+    }
+  }
+});
+
+test('GPS print is opt-in, uses only the exhibition selection and handles no locations',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='gallery';
+  const head=generateLayout(photos,doc).decorations.find(d=>d.kind==='masthead')!;
+  const hidden=decorationArt(doc,head,photos);
+  assert.deepEqual(hidden,decorationArt(doc,head,[]));
+  doc.gallery.showRoute=true;
+  assert.deepEqual(hidden,decorationArt(doc,head,[]));
+  const map=generateLayout(photos,doc).decorations.find(d=>d.kind==='atlas')!;
+  assert.deepEqual(decorationArt(doc,map,[]),[]);
+  const route=decorationArt(doc,map,photos)!;
+  assert.ok(route.some(m=>m.kind==='path'));
+  assert.ok(route.every(m=>[m.x,m.y,m.w,m.h,...(m.points??[])].every(Number.isFinite)));
+  doc.hiddenIds=photos.map(p=>p.id).slice(1);
+  assert.ok(!generateLayout([{...photos[0],gps:undefined},...photos.slice(1)],doc).decorations.some(d=>d.kind==='atlas'));
+});
+
+test('Slide mounts and postcards retain distinct lettering and deterministic print marks',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='film';doc.film.style='slideMount';
+  const item=generateLayout(photos.slice(0,6),doc).placed[0];
+  const date=photos[0].dateTaken;
+  const art=mountArt(doc,item,date)!;
+  assert.ok(art.some(m=>m.text==='001'));
+  assert.ok(art.some(m=>m.text==='2026.01'));
+  doc.styleId='postcard';
+  assert.deepEqual(imprint(doc,item,date),imprint(doc,item,date));
+  assert.ok(mountArt(doc,item,date)!.some(m=>m.kind==='stripe'));
+  doc.postcard.showPostmark=false;doc.postcard.showStampCorner=false;
+  assert.deepEqual(imprint(doc,item,date),[]);
+});
+
+test('Structured templates fit landscape, portrait and square paper without dropping frames',()=>{
+  for(const styleId of ['zine','gallery','film','standard'] as const)
+    for(const [aspectWidth,aspectHeight] of [[1,2],[16,9],[4,3],[1,1]])
+      for(const count of [1,7,25,324]){
+        const doc=createDefaultDocument();
+        doc.styleId=styleId;
+        Object.assign(doc.canvas,{aspectWidth,aspectHeight});
+        const {placed,canvasWidth:w,canvasHeight:h}=generateLayout(photos.slice(0,count),doc);
+        assert.equal(new Set(placed.map(p=>p.photoId)).size,count);
+        for(const p of placed){
+          assert.ok(p.width>0 && p.height>0);
+          assert.ok(p.x-p.width/2>=0 && p.y-p.height/2>=0);
+          assert.ok(p.x+p.width/2<=w && p.y+p.height/2<=h, styleId+' '+count);
+        }
+      }
+});
+
+test('Balanced HDR brings both extremes toward the selected median, never grades SDR or overrides bypass',()=>{
+  const {tone}=createDefaultDocument();
+  const list=[1.5,3,5,1].map((headroom,i)=>({...photos[i],headroom,isHDR:i!==3}));
+  const {gains,table}=planGrades({...tone,hdrBalance:1},list);
+  assert.equal(table.size,0);
+  assert.ok(gains.get('0')!>1 && gains.get('2')!<1);
+  assert.ok(!gains.has('1')&&!gains.has('3'));
+  assert.equal(planGrades(tone,list).gains.size,0);
+  assert.equal(planGrades({...tone,hdrBalance:1},list.slice(0,1)).gains.size,0);
+});
+
+test('Meter distinguishes cast, bright highlights and shadows even at the same dominant color',()=>{
+  const {tone}=createDefaultDocument();
+  const meter={low:.1,mid:.46,high:.85,warm:0,green:0,chroma:.18};
+  const set=[{...meter,mid:.18},{...meter,mid:.75,high:.99},{...meter,warm:.07,green:-.04}]
+    .map((meter,i)=>({...photos[0],id:String(i),meter}));
+  const {table}=planGrades({...tone,autoLift:1,autoBalance:1,autoColor:1},set);
+  assert.ok(table.get('0')!.shadows>0);
+  assert.ok(table.get('1')!.highlights<0);
+  assert.ok(table.get('2')!.temperature<0&&table.get('2')!.tint<0);
+});
+
+test('City labels, route, density and dots use real geography and stay deterministic',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='gallery';doc.gallery.showRoute=true;
+  const list=[{...photos[1],gps:{lat:35.68,lng:139.7}},{...photos[2],gps:{lat:34.69,lng:135.5}}];
+  const map=generateLayout(list,doc).decorations.find(d=>d.kind==='atlas')!;
+  for(const mode of ['cities','heat','dots','route'] as const){
+    doc.gallery.atlas={mode};
+    const marks=decorationArt(doc,map,list)!;
+    assert.deepEqual(marks,decorationArt(doc,map,[...list].reverse()));
+    assert.ok(marks.some(m=>m.kind==='polygon'&&(m.points?.length??0)>10));
+    assert.equal(marks.some(m=>m.kind==='pool'),mode==='heat');
+    if(mode==='cities')assert.ok(marks.some(m=>m.kind==='type'&&m.text?.includes('  1')));
+  }
+});
+
+test('Digit apertures and map reserve real space without duplicating or losing photos',()=>{
+  for(const styleId of ['photowall','standard'] as const){
+    const doc=createDefaultDocument();doc.styleId=styleId;
+    doc.photowall.showRoute=true;
+    doc.photowall.atlas={position:'center'};
+    for(const digits of ['2026','081','4','444444','']){
+      doc[styleId].digits=digits;
+      for(const n of [1,2,3,18,44,64,324]){
+        const {placed,decorations}=generateLayout(photos.slice(0,n),doc);
+        assert.equal(placed.length,n);
+        assert.equal(new Set(placed.map(p=>p.photoId)).size,n);
+        const map=decorations.find(d=>d.kind==='atlas');
+        for(const p of placed){
+          assert.ok(p.width>0&&p.height>0);
+          if(map)assert.ok(p.x+p.width/2<=map.x||p.x-p.width/2>=map.x+map.width||p.y-p.height/2>=map.y+map.height);
+        }
+      }
+    }
+  }
+});
+
+test('Mixed wall only imprints postcard frames and supports every color direction',()=>{
+  const doc=createDefaultDocument();
+  doc.photowall.selectedFrames=['postcard','wood'];
+  const sequences=new Set<string>();
+  for(const mode of ['colorGradientH','colorGradientV','colorUp','colorDown','colorOrbit','colorClockwise'] as const){
+    doc.arrangement=mode;
+    const {placed}=generateLayout(photos.slice(0,60),doc);
+    sequences.add(placed.map(p=>p.x.toFixed(1)).join(','));
+    for(const p of placed){
+      assert.equal(!!mountArt(doc,p),p.frameOverride==='postcard');
+      assert.equal(!!imprint(doc,p).length,p.frameOverride==='postcard');
+    }
+  }
+  assert.equal(sequences.size,6);
+});
+
+test('City focus and aliases use the local place list, only valid GPS enters the printed count',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='gallery';doc.gallery.showRoute=true;
+  const list=[{...photos[1],gps:{lat:35.68,lng:139.7}},{...photos[2],gps:{lat:34.69,lng:135.5}},
+    {...photos[3],gps:{lat:91,lng:0}}];
+  const map=generateLayout(list,doc).decorations.find(d=>d.kind==='atlas')!;
+  doc.gallery.atlas={mode:'dots',focus:'Tokyo',aliases:{Tokyo:'東京散歩'}};
+  const marks=decorationArt(doc,map,list)!;
+  assert.ok(marks.some(m=>m.text?.endsWith('001')));
+  assert.ok(marks.some(m=>m.text==='東京散歩'));
+  doc.gallery.atlas={mode:'heat',focus:'Other'};
+  assert.ok(decorationArt(doc,map,list)!.some(m=>m.text?.endsWith('002')));
+});
+
+test('Reserved slots preserve manual swaps and a cleared aperture restores free positioning',()=>{
+  const doc=createDefaultDocument();
+  doc.photowall.digits='2026';
+  const base=generateLayout(photos,doc).placed;
+  doc.reservedOrder=base.map(p=>p.photoId);
+  const [first,second]=doc.reservedOrder;
+  doc.overrides[first]={x:doc.canvas.logicalWidth*.5,y:doc.canvas.logicalHeight*.5};
+  doc.reservedOrder.splice(0,2,second,first);
+  const swapped=generateLayout(photos,doc).placed;
+  assert.equal(swapped[0].photoId,second);
+  assert.equal(swapped[1].photoId,first);
+  doc.overrides[first]={x:123,y:321};
+  const manuallyPlaced=generateLayout(photos,doc).placed.find(p=>p.photoId===first)!;
+  assert.equal(manuallyPlaced.x,123);
+  assert.equal(manuallyPlaced.y,321);
+  doc.photowall.digits='';
+  const restored=generateLayout(photos,doc).placed.find(p=>p.photoId===first)!;
+  assert.equal(restored.x,123);
+  assert.equal(restored.y,321);
+});
+
+test('Coastal boundaries distinguish Zhuhai and Macau. Custom markers can relocate a photo without GPS',()=>{
+  const shots=[{...photos[0],gps:{lat:22.189,lng:113.544}},{...photos[1],gps:{lat:22.05,lng:113.4}},
+    {...photos[2],gps:undefined}];
+  assert.deepEqual(placeNames(shots).map(([c])=>c[2]),['澳门','珠海']);
+  const c={id:'place-1',name:'海风',lat:22.051,lng:113.4,radius:1};
+  const a={places:[c],assignments:{'2':c.id}};
+  assert.equal(placeNames(shots,a)[0][1],2);
+  assert.equal(sites(shots,a).find(p=>p.id==='2')?.lat,c.lat);
+  assert.equal(shots[2].gps,undefined);
+  assert.ok(sites(shots,{places:[{...c,radius:0}]}).some(p=>p.manual));
+  const pos=mapPick(shots,{...a,focus:c.id,showTitle:false},800,520,400,260)!;
+  assert.ok(Math.abs(pos.lng-c.lng)<1e-6&&Math.abs(pos.lat-22.0505)<1e-6);
+});
+
+test('Street, minimal, outline and terrain use different print geometry, with independent grouping and heading',()=>{
+  const list=[{...photos[0],gps:{lat:32.06,lng:118.8}},{...photos[1],gps:{lat:32.08,lng:118.85}}];
+  const cfg={focus:'Nanjing',mode:'thread',title:'山の旅',face:'maru'} as const;
+  const art=atlasArt({...cfg,base:'street',group:'photo'},1200,750,list);
+  assert.ok(art.some(m=>m.text==='山の旅'&&m.font==='maru'));
+  assert.ok(art.some(m=>m.text?.includes('OpenStreetMap')));
+  assert.equal(art.filter(m=>m.kind==='pool').length,4);
+  const minimal=atlasArt({...cfg,base:'minimal',group:'city',showTitle:false},1200,750,list);
+  assert.equal(minimal.filter(m=>m.kind==='pool').length,2);
+  assert.ok(minimal.length<art.length);
+  assert.ok(!minimal.some(m=>m.text==='山の旅'||m.text?.includes('VOYAGE')));
+  const drawing=atlasArt({...cfg,base:'outline'},1200,750,list);
+  assert.notDeepEqual(drawing,art);
+  const terrain=atlasArt({...cfg,base:'terrain'},1200,750,list);
+  assert.ok(terrain.some(m=>m.text?.includes('Mapzen Terrain  /  ')));
+  assert.ok(terrain.some(m=>m.kind==='path'&&m.alpha===.32));
+  assert.ok(terrain.every(m=>m.points?.every(Number.isFinite)??true));
+});
+
+test('Density and scale control mounted size with and without reserved space, on twine and on the wall',()=>{
+  for(const mountMode of ['twine','wall'] as const)for(const digits of ['','2026']){
+    const doc=createDefaultDocument(),cfg=doc.photowall;
+    Object.assign(cfg,{mountMode,digits,showRoute:!!digits});
+    const sizes=(density:number,scaleVariance:number)=>{
+      Object.assign(cfg,{density,scaleVariance});
+      return generateLayout(photos,doc).placed.map(p=>Math.sqrt(p.width*p.height));
+    };
+    const dense=sizes(-.25,0),loose=sizes(.35,0),varied=sizes(.35,.42);
+    const mean=(a:number[])=>a.reduce((acc,n)=>acc+n,0)/a.length;
+    assert.ok(mean(dense)>mean(loose)*1.2);
+    assert.ok(loose.some((s,i)=>varied[i]>s*1.15)&&loose.some((s,i)=>varied[i]<s*.85));
+  }
+});
+
+test('Both templates honor dragged aspect ratios, protect the inner map and let photos cross all four edges',()=>{
+  for(const styleId of ['photowall','gallery'] as const)for(const ratio of [.75,1,2.38,3]){
+    const doc=createDefaultDocument();doc.styleId=styleId;
+    doc[styleId].showRoute=true;
+    const a={anchor:{x:.5,y:.5},ratio,overlap:0};
+    doc[styleId].atlas=a;
+    for(const overlap of [0,.12]){
+      a.overlap=overlap;
+      const {decorations,placed}=generateLayout(photos,doc);
+      const {x,y,width:w,height:h}=decorations.find(d=>d.kind==='atlas')!;
+      assert.ok(Math.abs(w/h-ratio)<.0001);
+      const inset=Math.min(w,h)*overlap;
+      assert.ok(placed.every(p=>avoids(p,[{x:x+inset,y:y+inset,w:w-2*inset,h:h-2*inset}])));
+      if(overlap){
+        for(const side of [x,x+w])assert.ok(placed.some(p=>p.y>y&&p.y<y+h&&Math.abs(p.x-side)<bounds(p).w/2));
+        for(const side of [y,y+h])assert.ok(placed.some(p=>p.x>x&&p.x<x+w&&Math.abs(p.y-side)<bounds(p).h/2));
+      }
+    }
+  }
+});
+
+test('Seals stay printable with digital cutouts and a floating map',()=>{
+  const doc=createDefaultDocument();Object.assign(doc.photowall,{digits:'2026',showRoute:true,ephemera:true,sealCorner:'bl'});
+  const base=generateLayout(photos,doc);
+  const stamp=base.decorations.filter(d=>d.kind==='ephemera');
+  assert.equal(stamp.length,1);
+  assert.ok(stamp[0].x<200&&stamp[0].y>2000);
+  assert.ok(decorationArt(doc,stamp[0],photos)?.some(m=>m.text==='JOURNEY'));
+  Object.assign(doc.photowall,{digitShape:'round',digitWeight:1.25,sealX:.3});
+  const change=generateLayout(photos,doc);
+  assert.ok(change.decorations.find(d=>d.kind==='ephemera')!.x>1000);
+  assert.notEqual(base.placed[0].width,change.placed[0].width);
+});
+
+test('Overlap on an outer corner never allocates small photos in the paper margin',()=>{
+  const doc=createDefaultDocument();
+  Object.assign(doc.photowall,{showRoute:true,atlas:{position:'right',overlap:.09,size:.39}});
+  const {placed,decorations}=generateLayout(photos,doc);
+  const map=decorations.find(d=>d.kind==='atlas')!;
+  assert.ok(placed.every(p=>p.y>map.y+map.height||p.x<=map.x+map.height*.09));
+});
+
+test('A rotated atlas keeps its own size while manual positions can overlap the paper',()=>{
+  const d=createDefaultDocument();
+  const a={rotation:-23,size:.15,anchor:{x:.5,y:.5},range:.4,panX:.2};
+  Object.assign(d.photowall,{showRoute:true,atlas:a});
+  const layout=generateLayout(photos,d),m=layout.decorations.find(d=>d.kind==='atlas')!;
+  assert.equal(m.rotation,-23);
+  assert.ok(m.width<d.canvas.logicalWidth*.16);
+  const id=layout.placed[0].photoId;
+  d.overrides[id]={x:m.x+m.width/2,y:m.y+m.height/2};
+  const manual=generateLayout(photos,d).placed.find(p=>p.photoId===id)!;
+  assert.equal(manual.x,d.overrides[id].x);
+  assert.equal(manual.y,d.overrides[id].y);
+  a.range=2;a.panX=-.1;
+  assert.deepEqual(generateLayout(photos,d).decorations.find(v=>v.kind==='atlas'),m);
+});
+
+test('Pan and zoom change the inverse map projection without moving the paper',()=>{
+  const list=[{...photos[0],gps:{lat:32,lng:118}}];
+  const pick=(x:number,range:number,panX=0)=>mapPick(list,{showTitle:false,range,panX},800,500,x,250)!.lng;
+  assert.ok(pick(400,1,.2)>pick(400,1));
+  assert.ok(Math.abs(pick(500,.25)-118)<Math.abs(pick(500,1)-118));
+});
+
+test('Gradient year posters preserve every asset and align all digits in a single print in both templates',()=>{
+  for(const styleId of ['standard','film'] as const){
+    const d=createDefaultDocument();d.styleId=styleId;
+    Object.assign(d[styleId],{digits:'2026',poster:true,posterTop:'#ff779d',posterBottom:'#ffe25b'});
+    const {placed,decorations}=generateLayout(photos,d);
+    assert.equal(new Set(placed.map(p=>p.photoId)).size,photos.length);
+    const banner=decorations.find(d=>d.kind==='poster')!;
+    assert.ok(banner.height>0);
+    const art=decorationArt(d,banner,photos)!;
+    assert.equal(art.length,1);
+    assert.equal(art[0].contours?.length,6); // 2026 plus counters of 0 and 6
+    assert.ok(art.some(m=>m.ink==='#ff779d'));
+    assert.ok(art.some(m=>m.end==='#ffe25b'));
+    if(styleId==='film')assert.ok(decorations.some(v=>v.kind==='filmStrip'));
+    for(const p of placed)for(const b of banner.posterBands!){
+      assert.ok(Math.abs(p.x-banner.x-b.x-b.w/2)>=(p.width+b.w)/2-.01||
+        Math.abs(p.y-banner.y-b.y-b.h/2)>=(p.height+b.h)/2-.01);
+    }
+    assert.ok(placed.every(p=>p.width>0&&p.height>0));
+  }
+});
+
+test('Dense labelling searches past the original 18 city limit',()=>{
+  const places=Array.from({length:29},(_,i)=>({id:'place-'+i,name:'城'+i,lat:32+i%5,lng:115+Math.floor(i/5),radius:0}));
+  const art=atlasArt({places,mode:'thread',allLabels:true},1700,1000,[{...photos[0],gps:undefined}]);
+  assert.ok(places.every(p=>art.some(m=>m.text===p.name)));
+});
+
+test('Excluded automatic cities leave photos intact, restore cleanly and yield to custom places',()=>{
+  const shots=[{...photos[0],gps:{lat:22.189,lng:113.544}}];
+  const id=placeNames(shots)[0][0][3];
+  const atlas={excludedCities:[id]};
+  assert.equal(sites(shots,atlas).length,0);
+  assert.equal(placeNames(shots,{...atlas,excludedCities:[]})[0][0][3],id);
+  assert.equal(sites(shots,{...atlas,places:[{id:'place-x',name:'港口',lat:22.189,lng:113.544,radius:1}]})[0].city?.[2],'港口');
+  for(const style of ['gallery','photowall'] as const){
+    const d=createDefaultDocument();d.styleId=style;d[style].atlas=atlas;d[style].showRoute=true;
+    const layout=generateLayout(shots,d);
+    assert.equal(layout.placed.length,1);
+    assert.ok(!layout.decorations.some(v=>v.kind==='atlas'));
+  }
+});
+
+test('Poster gutters, proportions, circles and vertical film remain editable',()=>{
+  const d=createDefaultDocument();d.styleId='standard';
+  Object.assign(d.standard,{poster:true,digits:'2026',gap:0});
+  d.canvas.photoAspectMode='native';
+  const a=generateLayout(photos,d).placed;
+  d.standard.gap=12;
+  const b=generateLayout(photos,d).placed;
+  assert.ok(b.every((p,i)=>p.width<a[i].width&&p.height<a[i].height));
+  d.canvas.photoAspectMode='square';
+  const c=generateLayout(photos,d).placed;
+  assert.ok(c.some((p,i)=>p.width!==b[i].width));
+  d.standard.tileShape='circle';
+  assert.ok(generateLayout(photos,d).placed.every(p=>p.width===p.height));
+  d.styleId='film';Object.assign(d.film,{poster:true,digits:'2026',orientation:'vertical'});
+  const film=generateLayout(photos,d);
+  assert.equal(film.decorations.flatMap(v=>v.framePositions??[]).length,photos.length);
+  for(const p of film.placed)for(const q of film.placed)if(p!==q){
+    assert.ok(Math.abs(p.x-q.x)>=(p.width+q.width)/2-.01||Math.abs(p.y-q.y)>=(p.height+q.height)/2-.01);
+  }
+});
+
+import {exportSizes,videoDimensions} from '../shared/exportSizes';
+
+test('JPEG maximum quality, measured covers and live video are priced independently',()=>{
+  const square={width:8192,height:8192};
+  const opts={quality:1,edge:1920,seconds:3,hdr:true,motionSDR:true,formats:['uhdr-jpeg' as const]};
+  const [max]=exportSizes([square],opts);
+  const [normal]=exportSizes([square],{...opts,quality:.92});
+  assert.ok(max.hdr>normal.hdr*2);
+  assert.equal(max.cover,max.hdr);
+  const [trial]=exportSizes([square],{...opts,measured:{hdr:100.149,sdr:77.56}});
+  assert.ok(Math.abs(trial.motion-106.7)<1);
+  assert.equal(trial.cover,100.149);
+  const [limited]=exportSizes([square],{...opts,formats:[]});
+  assert.equal(limited.cover,max.hdr/4);
+  const [long]=exportSizes([square],{...opts,seconds:6});
+  assert.equal(long.motionVideo,max.motionVideo*2);
+  assert.equal(long.cover,max.cover);
+  const [pq]=exportSizes([square],{...opts,motionSDR:false});
+  assert.equal(pq.motionVideo,pq.pq);
+  assert.deepEqual(videoDimensions({width:3001,height:4000},1920),{vidW:1440,vidH:1920});
+  const [small,big]=exportSizes([{width:1024,height:2048},square],{...opts,measured:{hdr:99,sdr:88}});
+  assert.ok(small.motion<big.motion&&!big.measuredCover);
+});
+
+test('Poster corner linkage, independent rounding, solid and missing image fallback',()=>{
+  const d=createDefaultDocument();d.styleId='standard';
+  Object.assign(d.standard,{poster:true,digits:'2026',cornerRadius:24});
+  const banner=generateLayout(photos,d).decorations.find(v=>v.kind==='poster')!;
+  const mark=()=>decorationArt(d,banner,photos)![0];
+  const linked=mark().contours!;
+  assert.ok(linked[0].some((x,i)=>i%6===0&&Math.abs(x-linked[0][i+2])===24));
+  d.standard.posterLink=false;d.standard.posterRadius=0;
+  assert.notDeepEqual(mark().contours,linked);
+  Object.assign(d.standard,{posterFill:'solid',posterSolid:'#abc123'});
+  assert.equal(mark().ink,'#abc123');assert.equal(mark().end,undefined);
+  Object.assign(d.standard,{posterFill:'photo',posterPhotoId:photos[1].id,posterZoom:2,posterY:.21});
+  assert.equal(mark().photoId,photos[1].id);
+  assert.equal(mark().cropY,.21);
+  assert.equal(decorationArt(d,banner,[])![0].photoId,undefined);
+});
+
+test('Every digit produces closed contours without internal band edges',()=>{
+  const d=createDefaultDocument();d.styleId='film';
+  for(const digitShape of ['round','square'])for(const digits of ['123456','7890','8888','1']){
+    Object.assign(d.film,{poster:true,digits,digitShape,posterRadius:12});
+    const banner=generateLayout(photos,d).decorations.find(v=>v.kind==='poster')!;
+    const mark=decorationArt(d,banner,photos)![0];
+    assert.ok(mark.contours!.length>=digits.length);
+    for(const path of mark.contours!)assert.ok(path.length>=24&&path.length%6===0&&path.every(Number.isFinite));
+  }
+});
+
+test('Native proofs and layout keep edits isolated to a single source',()=>{
+  const doc=createDefaultDocument();
+  doc.tone.locals={'2':{exposure:.45,temperature:.06}};
+  doc.overrides['2']={cropZoom:2.2,cropY:-.3,cropX:.25};
+  const {table}=planGrades(doc.tone,photos);
+  assert.equal(table.size,1);
+  assert.equal(table.get('2')?.exposure,.45);
+  assert.equal(table.get('2')?.locals,undefined);
+  const layout=generateLayout(photos,doc);
+  assert.equal(layout.placed.find(p=>p.photoId==='2')?.cropZoom,2.2);
+  assert.equal(layout.placed.filter(p=>p.cropX!==0).length,1);
+  assert.equal(doc.atmosphere.mode,'none');
+});
+
+test('Each template reserves an atlas and keeps each source exactly once',()=>{
+  for(const styleId of ['film','zine','standard','photowall','gallery','postcard'] as const){
+    const doc=createDefaultDocument();
+    doc.styleId=styleId;
+    const cfg=styleId==='photowall'?doc.photowall:doc.gallery;
+    cfg.showRoute=true;
+    cfg.atlas={mode:'dots',pins:true,base:'admin',showScale:false,compass:false,border:'double',pinMetal:'glass',fontFamily:'Songti SC'};
+    const list=photos.slice(0,50);
+    const {placed,decorations}=generateLayout(list,doc);
+    assert.equal(new Set(placed.map(p=>p.photoId)).size,50);
+    const map=decorations.find(d=>d.kind==='atlas');
+    assert.ok(map);
+    const marks=decorationArt(doc,map,list)!;
+    assert.ok(marks.some(m=>m.font==='ps:STSongti-SC-Regular'));
+    assert.ok(!marks.some(m=>m.text==='N'||m.text?.endsWith(' km')));
+    assert.ok(marks.some(m=>m.ink==='#408986'));
+  }
+});
+
+test('Roll leaders reserve actual space in horizontal and vertical strips',()=>{
+  for(const orientation of ['horizontal','vertical'] as const){
+    const doc=createDefaultDocument();
+    doc.styleId='film';
+    Object.assign(doc.film,{orientation,cartridge:'fern',leader:true});
+    const {placed,decorations}=generateLayout(photos.slice(0,55),doc);
+    const strips=decorations.filter(d=>d.leadWidth);
+    assert.ok(strips.length);
+    for(const strip of strips){
+      assert.ok(filmArt(strip,doc.film).some(m=>m.text==='START  ▶'));
+      for(const f of strip.framePositions!){
+        assert.ok((orientation==='vertical'?f.y-strip.y:f.x-strip.x)>=strip.leadWidth!-.01);
+        assert.ok(placed.some(p=>Math.abs(p.x-f.x-f.w/2)<.01&&Math.abs(p.y-f.y-f.h/2)<.01));
+      }
+    }
+  }
+});
+
+test('Journal spreads retain sparse chapters, and opt-in captions leave missing data blank',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='zine';
+  for(const spread of ['classic','index','columns','panorama'] as const){
+    doc.zine.spread=spread;
+    const {placed}=generateLayout(photos,doc);
+    assert.equal(placed.length,photos.length);
+    assert.ok(placed.every(p=>p.width>0&&p.height>0));
+  }
+  doc.styleId='photowall';
+  Object.assign(doc.photowall,{frame:'polaroid',selectedFrames:['polaroid'],printGPS:true,signature:'記憶'});
+  assert.ok(generateLayout(photos.slice(0,5),doc).placed.every(p=>p.captionOverride?.includes('°')&&p.captionOverride.endsWith('記憶')));
+});
