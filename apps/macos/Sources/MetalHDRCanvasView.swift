@@ -23,10 +23,7 @@ struct MetalHDRCanvasView: NSViewRepresentable {
     let interactionMode: StudioInteractionMode
     let isDarkMode: Bool
     let overviewScale: Double
-    let crispMotion: Bool
-    @Binding var zoom: CGFloat
-    @Binding var panOffset: CGSize
-    let fitTrigger: Int
+    let viewport: CanvasViewportState
     let onSelectPhoto: (String?) -> Void
     let onSelectSticker: (String?) -> Void
     let onDoubleClickPhoto: (String) -> Void
@@ -47,8 +44,8 @@ struct MetalHDRCanvasView: NSViewRepresentable {
         context.coordinator.parent = self
         nsView.configureHDRLayer(useHDR: useHDR)
 
-        let fitChanged = nsView.lastFitTrigger != fitTrigger
-        nsView.lastFitTrigger = fitTrigger
+        let fitChanged = nsView.lastFitTrigger != viewport.fitTrigger
+        nsView.lastFitTrigger = viewport.fitTrigger
         nsView.activeImage = image
         nsView.splitBuffers = splitBuffers
         nsView.viewportTile = viewportTile
@@ -59,13 +56,12 @@ struct MetalHDRCanvasView: NSViewRepresentable {
         nsView.logicalSize = logicalSize
         nsView.placedPhotos = placed
         nsView.stickers = stickers
-        nsView.zoom = zoom
-        nsView.panOffset = panOffset
+        nsView.zoom = viewport.zoom
+        nsView.panOffset = viewport.panOffset
         nsView.useHDR = useHDR
         nsView.interactionMode = interactionMode
         nsView.isDarkMode = isDarkMode
         nsView.overviewScale = overviewScale
-        nsView.crispMotion = crispMotion
 
         if fitChanged {
             nsView.fitCanvasToView()
@@ -87,6 +83,8 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     private let commandQueue: MTLCommandQueue?
     private var lastPanPoint: CGPoint?
     private var lastClickDownPoint: CGPoint?
+    private var tileDebounceTask: Task<Void, Never>?
+    private var lastReportedDrawable: CGSize = .zero
 
     var activeImage: CIImage?
     var splitBuffers: SplitPreviewBuffers?
@@ -104,7 +102,6 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     var interactionMode: StudioInteractionMode = .pan
     var isDarkMode: Bool = false
     var overviewScale: Double = 0.5
-    var crispMotion: Bool = true
     var lastFitTrigger: Int = -1
 
     override var isFlipped: Bool { true }
@@ -130,6 +127,10 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        tileDebounceTask?.cancel()
+    }
+
     func configureHDRLayer(useHDR: Bool) {
         guard let layer = self.layer as? CAMetalLayer else { return }
         if layer.wantsExtendedDynamicRangeContent != useHDR {
@@ -149,23 +150,37 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         let fitZoom = min((vw - pad * 2) / logicalSize.width, (vh - pad * 2) / logicalSize.height)
         zoom = max(0.05, min(4.0, fitZoom))
         panOffset = .zero
-        pushViewportToBinding()
+        pushViewportToState(scheduleTile: true)
         needsDisplay = true
     }
 
-    private func pushViewportToBinding() {
+    private func pushViewportToState(scheduleTile: Bool) {
         guard let coord = coordinator else { return }
         let z = zoom
         let p = panOffset
-        let dpr = bounds.width > 0 ? drawableSize.width / bounds.width : 1.0
-        let shouldRequestTile = (Double(z * dpr) > overviewScale * 1.12) && !isDraggingTone
-        let logicalRect = visibleLogicalRect()
-        let targetScale = Double(z * dpr)
         Task { @MainActor in
-            coord.parent.zoom = z
-            coord.parent.panOffset = p
-            if shouldRequestTile {
-                coord.parent.onRequestViewportTile(logicalRect, targetScale)
+            coord.parent.viewport.zoom = z
+            coord.parent.viewport.panOffset = p
+        }
+        if scheduleTile {
+            scheduleViewportTileRequest()
+        }
+    }
+
+    private func scheduleViewportTileRequest() {
+        tileDebounceTask?.cancel()
+        let dpr = bounds.width > 0 ? drawableSize.width / bounds.width : 1.0
+        guard Double(zoom * dpr) > overviewScale * 1.05 && !isDraggingTone else { return }
+        tileDebounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, let coord = self.coordinator else { return }
+                let dprNow = self.bounds.width > 0 ? self.drawableSize.width / self.bounds.width : 1.0
+                let scale = Double(self.zoom * dprNow)
+                guard scale > self.overviewScale * 1.05, !self.isDraggingTone else { return }
+                let rect = self.visibleLogicalRect()
+                coord.parent.onRequestViewportTile(rect, scale)
             }
         }
     }
@@ -176,9 +191,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         let invZ = 1.0 / max(zoom, 0.0001)
         let x0 = (0 - cx) * invZ + logicalSize.width * 0.5
         let y0 = (0 - cy) * invZ + logicalSize.height * 0.5
-        let w = bounds.width * invZ
-        let h = bounds.height * invZ
-        return CGRect(x: x0, y: y0, width: w, height: h)
+        return CGRect(x: x0, y: y0, width: bounds.width * invZ, height: bounds.height * invZ)
     }
 
     override func layout() {
@@ -199,7 +212,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         } else {
             panOffset.width += event.scrollingDeltaX
             panOffset.height += event.scrollingDeltaY
-            pushViewportToBinding()
+            pushViewportToState(scheduleTile: true)
             needsDisplay = true
         }
     }
@@ -220,7 +233,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         panOffset.width += dx * (1.0 - ratio)
         panOffset.height += dy * (1.0 - ratio)
         zoom = newZoom
-        pushViewportToBinding()
+        pushViewportToState(scheduleTile: true)
         needsDisplay = true
     }
 
@@ -248,13 +261,13 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         panOffset.width += cur.x - prev.x
         panOffset.height += cur.y - prev.y
         lastPanPoint = cur
-        pushViewportToBinding()
+        pushViewportToState(scheduleTile: true)
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
         let upPt = convert(event.locationInWindow, from: nil)
-        if let downPt = lastClickDownPoint, hypot(upPt.x - downPt.x, upPt.y - downPt.y) < 3.5 {
+        if let downPt = lastClickDownPoint, hypot(upPt.x - downPt.x, upPt.y - downPt.y) < 4.0 {
             if let stkId = hitTestSticker(at: downPt) {
                 coordinator?.parent.onSelectSticker(stkId)
             } else if let hitId = hitTestPhoto(at: downPt) {
@@ -293,9 +306,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             let rad = -rot * .pi / 180.0
             let rx = dx * cos(rad) - dy * sin(rad)
             let ry = dx * sin(rad) + dy * cos(rad)
-            if abs(rx) <= sw * 0.5 && abs(ry) <= sh * 0.5 {
-                return id
-            }
+            if abs(rx) <= sw * 0.5 && abs(ry) <= sh * 0.5 { return id }
         }
         return nil
     }
@@ -310,9 +321,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             let rad = -item.rotation * .pi / 180.0
             let rx = dx * cos(rad) - dy * sin(rad)
             let ry = dx * sin(rad) + dy * cos(rad)
-            if abs(rx) <= item.width * 0.5 && abs(ry) <= item.height * 0.5 {
-                return item.photoId
-            }
+            if abs(rx) <= item.width * 0.5 && abs(ry) <= item.height * 0.5 { return item.photoId }
         }
         return nil
     }
@@ -362,6 +371,14 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     // MARK: - MTKViewDelegate
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        if abs(size.width - lastReportedDrawable.width) > 8 || abs(size.height - lastReportedDrawable.height) > 8 {
+            lastReportedDrawable = size
+            if let coord = coordinator {
+                Task { @MainActor in
+                    coord.parent.viewport.drawableSize = size
+                }
+            }
+        }
         needsDisplay = true
     }
 
@@ -377,7 +394,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         let drawBounds = CGRect(x: 0, y: 0, width: dw, height: dh)
         let dpr = bounds.width > 0 ? dw / bounds.width : 1.0
 
-        // Adaptive neutral Apple Light / Dark desk background (zero yellow/cream shell)
+        // Adaptive neutral Apple Light / Dark desk background
         let deskColor = isDarkMode
             ? CIColor(red: 0.094, green: 0.094, blue: 0.102, alpha: 1.0)
             : CIColor(red: 0.925, green: 0.925, blue: 0.937, alpha: 1.0)
@@ -400,15 +417,14 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             let originX = (dw - scaledW) * 0.5 + panOffset.width * dpr
             let originY = (dh - scaledH) * 0.5 - panOffset.height * dpr
 
-            // Crisp soft drop shadow beneath the sheet
-            let shadowPad = max(6.0, 18.0 * dpr)
-            let shadowAlpha: CGFloat = isDarkMode ? 0.36 : 0.12
-            let shadowRect = CGRect(x: originX, y: originY - 5.0 * dpr, width: scaledW, height: scaledH)
-            let shadowBox = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: shadowAlpha))
-                .cropped(to: shadowRect)
-                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 12.0 * dpr])
-                .cropped(to: shadowRect.insetBy(dx: -shadowPad, dy: -shadowPad))
-            scene = shadowBox.composited(over: scene)
+            // Lightweight sheet frame (ZERO per-frame full-screen CIGaussianBlur!)
+            let framePad = max(1.0, 1.0 * dpr)
+            let frameColor = isDarkMode
+                ? CIColor(red: 0, green: 0, blue: 0, alpha: 0.35)
+                : CIColor(red: 0, green: 0, blue: 0, alpha: 0.10)
+            let sheetFrame = CIImage(color: frameColor)
+                .cropped(to: CGRect(x: originX - framePad, y: originY - framePad * 2, width: scaledW + framePad * 2, height: scaledH + framePad * 3))
+            scene = sheetFrame.composited(over: scene).cropped(to: drawBounds)
 
             let shifted = img
                 .transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
@@ -418,8 +434,9 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
 
             // Overlay viewport-culled crisp Retina tile when zoomed in beyond overview scale
             if !isDraggingTone, !hdrPassthrough, let tile = viewportTile,
-               Double(zoom * dpr) > overviewScale * 1.12 {
-                let tileImg = useHDR ? tile.hdr : tile.sdr
+               tile.isHDR == useHDR,
+               Double(zoom * dpr) > overviewScale * 1.05 {
+                let tileImg = tile.image
                 if tileImg.extent.width > 0 && tileImg.extent.height > 0 {
                     let lr = tile.logicalRect
                     let lw = max(1.0, logicalSize.width)
@@ -446,7 +463,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             mtlTextureProvider: { drawable.texture }
         )
         dest.colorSpace = targetCS
-        // Verified by YohakuCoreBridgeTests pixel-buffer test: top of CIImage maps to Metal row 0 (top of screen).
+        // Verified by YohakuCoreBridgeTests GPU MTLTexture round-trip test: top=RED, bottom=BLUE.
         dest.isFlipped = true
 
         _ = try? YohakuEngineAPI.sharedCIContext.startTask(toRender: scene, to: dest)
@@ -520,21 +537,20 @@ struct CanvasStageView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var dragPhotoId: String?
-    @State private var dragStartLogical: CGPoint = .zero
     @State private var dragOrigX: Double = 0
     @State private var dragOrigY: Double = 0
     @State private var dragOrigW: Double = 0
     @State private var dragOrigH: Double = 0
-    @State private var dragOrigRot: Double = 0
     @State private var dragOrigCropX: Double = 0
     @State private var dragOrigCropY: Double = 0
     @State private var swapTargetId: String?
     @State private var liveDragPos: CGPoint?
 
     var body: some View {
+        let vp = vm.viewport
         ZStack {
             MetalHDRCanvasView(
-                image: vm.effectiveHDR ? vm.previewHDRImage : vm.previewSDRImage,
+                image: vm.previewImage,
                 splitBuffers: vm.splitBuffers,
                 viewportTile: vm.viewportTile,
                 isDraggingTone: vm.isDraggingTone,
@@ -548,10 +564,7 @@ struct CanvasStageView: View {
                 interactionMode: vm.interactionMode,
                 isDarkMode: colorScheme == .dark,
                 overviewScale: vm.previewScaleUsed,
-                crispMotion: vm.crispMotion,
-                zoom: $vm.zoom,
-                panOffset: $vm.panOffset,
-                fitTrigger: vm.fitTrigger,
+                viewport: vp,
                 onSelectPhoto: { id in
                     vm.selectedPhotoId = id
                     if id != nil { vm.selectedStickerId = nil }
@@ -574,51 +587,49 @@ struct CanvasStageView: View {
                 }
             )
 
-            // Native AVPlayer Live Photo overlays + Edit-mode handles + Draggable Slice guides
+            // Live video loops + Edit-mode handles + Draggable slice guides
             GeometryReader { geo in
-                let cx = geo.size.width * 0.5 + vm.panOffset.width
-                let cy = geo.size.height * 0.5 + vm.panOffset.height
-                let w = vm.previewLogicalSize.width * vm.zoom
-                let h = vm.previewLogicalSize.height * vm.zoom
+                let cx = geo.size.width * 0.5 + vp.panOffset.width
+                let cy = geo.size.height * 0.5 + vp.panOffset.height
+                let w = vm.previewLogicalSize.width * vp.zoom
+                let h = vm.previewLogicalSize.height * vp.zoom
                 let left = cx - w * 0.5
                 let top = cy - h * 0.5
 
-                // Live video loops inside rotated photo apertures
                 if !vm.playingLiveIds.isEmpty {
                     ForEach(vm.placed.filter { !$0.hidden && vm.playingLiveIds.contains($0.photoId) }.prefix(16)) { item in
                         if let url = vm.liveVideoURLCache[item.photoId] {
-                            let pw = item.width * vm.zoom
-                            let ph = item.height * vm.zoom
+                            let pw = item.width * vp.zoom
+                            let ph = item.height * vp.zoom
                             LiveVideoOverlayView(url: url)
                                 .frame(width: max(8, pw * 0.90), height: max(8, ph * 0.86))
                                 .clipped()
                                 .rotationEffect(.degrees(item.rotation))
-                                .position(x: left + item.x * vm.zoom, y: top + item.y * vm.zoom)
+                                .position(x: left + item.x * vp.zoom, y: top + item.y * vp.zoom)
                                 .allowsHitTesting(false)
                         }
                     }
                 }
 
-                // Edit mode interactive hit & gizmo layer
                 if vm.interactionMode == .edit && !vm.cleanPreview {
                     // Swap target highlight
                     if let targetId = swapTargetId,
                        let target = vm.placed.first(where: { $0.photoId == targetId }) {
                         RoundedRectangle(cornerRadius: 4)
                             .stroke(YohakuTheme.liveAccent, style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
-                            .frame(width: target.width * vm.zoom, height: target.height * vm.zoom)
+                            .frame(width: target.width * vp.zoom, height: target.height * vp.zoom)
                             .rotationEffect(.degrees(target.rotation))
-                            .position(x: left + target.x * vm.zoom, y: top + target.y * vm.zoom)
+                            .position(x: left + target.x * vp.zoom, y: top + target.y * vp.zoom)
                             .allowsHitTesting(false)
                     }
 
-                    // Selected photo selection box, move drag, resize & rotation handles
+                    // Selected photo selection box, single-gesture move/swap, resize & rotation handles
                     if let selId = vm.selectedPhotoId,
                        let item = vm.placed.first(where: { $0.photoId == selId }) {
-                        let pw = item.width * vm.zoom
-                        let ph = item.height * vm.zoom
-                        let px = (dragPhotoId == selId ? (liveDragPos?.x ?? (left + item.x * vm.zoom)) : (left + item.x * vm.zoom))
-                        let py = (dragPhotoId == selId ? (liveDragPos?.y ?? (top + item.y * vm.zoom)) : (top + item.y * vm.zoom))
+                        let pw = item.width * vp.zoom
+                        let ph = item.height * vp.zoom
+                        let px = (dragPhotoId == selId ? (liveDragPos?.x ?? (left + item.x * vp.zoom)) : (left + item.x * vp.zoom))
+                        let py = (dragPhotoId == selId ? (liveDragPos?.y ?? (top + item.y * vp.zoom)) : (top + item.y * vp.zoom))
 
                         ZStack {
                             Rectangle()
@@ -644,14 +655,14 @@ struct CanvasStageView: View {
                                                         "cropY": max(-1, min(1, dragOrigCropY - dcy * 2)),
                                                     ],
                                                     pushHistory: false,
-                                                    rerender: true
+                                                    rerender: true,
+                                                    isInteractiveDrag: true
                                                 )
                                             } else if vm.styleId == "photowall" {
-                                                liveDragPos = CGPoint(x: left + item.x * vm.zoom + val.translation.width, y: top + item.y * vm.zoom + val.translation.height)
+                                                liveDragPos = CGPoint(x: left + item.x * vp.zoom + val.translation.width, y: top + item.y * vp.zoom + val.translation.height)
                                             } else {
-                                                // Structured template drag-to-swap target highlight
-                                                let lx = item.x + Double(val.translation.width / max(vm.zoom, 0.001))
-                                                let ly = item.y + Double(val.translation.height / max(vm.zoom, 0.001))
+                                                let lx = item.x + Double(val.translation.width / max(vp.zoom, 0.001))
+                                                let ly = item.y + Double(val.translation.height / max(vp.zoom, 0.001))
                                                 swapTargetId = vm.placed.first(where: { other in
                                                     other.photoId != selId && !other.hidden
                                                     && abs(lx - other.x) <= other.width * 0.5
@@ -666,11 +677,12 @@ struct CanvasStageView: View {
                                                 swapTargetId = nil
                                             }
                                             if NSEvent.modifierFlags.contains(.option) {
+                                                vm.recomputeLayoutAndRender()
                                                 return
                                             }
                                             if vm.styleId == "photowall" {
-                                                let nx = dragOrigX + Double(val.translation.width / max(vm.zoom, 0.001))
-                                                let ny = dragOrigY + Double(val.translation.height / max(vm.zoom, 0.001))
+                                                let nx = dragOrigX + Double(val.translation.width / max(vp.zoom, 0.001))
+                                                let ny = dragOrigY + Double(val.translation.height / max(vp.zoom, 0.001))
                                                 vm.updatePhotoOverride(id: selId, changes: ["x": nx, "y": ny])
                                             } else if let targetId = swapTargetId {
                                                 vm.swapSlots(idA: selId, idB: targetId)
@@ -678,16 +690,16 @@ struct CanvasStageView: View {
                                         }
                                 )
 
-                            // Corner resize handle (freeform photowall)
                             if vm.styleId == "photowall" {
                                 Circle()
                                     .fill(.white)
-                                    .frame(width: 11, height: 11)
+                                    .frame(width: 12, height: 12)
                                     .overlay(Circle().stroke(Color.accentColor, lineWidth: 1.8))
+                                    .contentShape(Circle().inset(by: -5))
                                     .position(x: pw, y: ph)
                                     .gesture(
                                         DragGesture(minimumDistance: 1)
-                                            .onChanged { val in
+                                            .onChanged { _ in
                                                 if dragOrigW == 0 {
                                                     dragOrigW = item.width
                                                     dragOrigH = item.height
@@ -704,11 +716,11 @@ struct CanvasStageView: View {
                                             }
                                     )
 
-                                // Top rotation handle (Shift snaps 15 deg)
                                 Circle()
                                     .fill(Color.accentColor)
-                                    .frame(width: 11, height: 11)
+                                    .frame(width: 12, height: 12)
                                     .overlay(Circle().stroke(.white, lineWidth: 1.6))
+                                    .contentShape(Circle().inset(by: -5))
                                     .position(x: pw * 0.5, y: -22)
                                     .gesture(
                                         DragGesture(minimumDistance: 1)
@@ -743,15 +755,15 @@ struct CanvasStageView: View {
                                     DragGesture(minimumDistance: 2)
                                         .onEnded { val in
                                             vm.updateSticker(id: stkId, changes: [
-                                                "x": sx + Double(val.translation.width / max(vm.zoom, 0.001)),
-                                                "y": sy + Double(val.translation.height / max(vm.zoom, 0.001)),
+                                                "x": sx + Double(val.translation.width / max(vp.zoom, 0.001)),
+                                                "y": sy + Double(val.translation.height / max(vp.zoom, 0.001)),
                                             ])
                                         }
                                 )
                             Circle()
                                 .fill(YohakuTheme.hdrAccent)
-                                .frame(width: 10, height: 10)
-                                .position(x: sw * vm.zoom * 0.5, y: -18)
+                                .frame(width: 11, height: 11)
+                                .position(x: sw * vp.zoom * 0.5, y: -18)
                                 .gesture(
                                     DragGesture(minimumDistance: 1)
                                         .onEnded { val in
@@ -763,13 +775,13 @@ struct CanvasStageView: View {
                                         }
                                 )
                         }
-                        .frame(width: max(8, sw * vm.zoom), height: max(8, sh * vm.zoom))
+                        .frame(width: max(8, sw * vp.zoom), height: max(8, sh * vp.zoom))
                         .rotationEffect(.degrees(rot))
-                        .position(x: left + sx * vm.zoom, y: top + sy * vm.zoom)
+                        .position(x: left + sx * vp.zoom, y: top + sy * vp.zoom)
                     }
                 }
 
-                // Slice cut guide lines + draggable handles + 01-09 badges
+                // Slice guides + badges + draggable handles
                 if !vm.cleanPreview && vm.boolValue("slice", "enabled") && vm.boolValue("slice", "showGuides", default: true) {
                     let rCuts = vm.doubleArray("slice", "rowCuts")
                     let cCuts = vm.doubleArray("slice", "colCuts")
@@ -791,7 +803,6 @@ struct CanvasStageView: View {
                     .stroke(YohakuTheme.liveAccent.opacity(0.88), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
                     .allowsHitTesting(false)
 
-                    // Slice numeric badges 01..81
                     let totalRows = rAll.count - 1
                     let totalCols = cAll.count - 1
                     ForEach(0..<(totalRows * totalCols), id: \.self) { idx in
@@ -804,36 +815,35 @@ struct CanvasStageView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.42), in: Capsule())
+                            .background(Color.black.opacity(0.45), in: Capsule())
                             .position(x: bx, y: by)
                             .allowsHitTesting(false)
                     }
 
-                    // Draggable cut handles
                     if vm.interactionMode == .edit {
                         ForEach(Array(rCuts.enumerated()), id: \.offset) { idx, r in
                             Capsule()
                                 .fill(YohakuTheme.liveAccent)
-                                .frame(width: 44, height: 6)
+                                .frame(width: 48, height: 7)
+                                .contentShape(Rectangle().inset(by: -6))
                                 .position(x: left + w * 0.5, y: top + h * r)
                                 .gesture(
                                     DragGesture(minimumDistance: 1)
                                         .onEnded { val in
-                                            let next = r + Double(val.translation.height / max(h, 1))
-                                            vm.setSliceCut(isRow: true, index: idx, value: next)
+                                            vm.setSliceCut(isRow: true, index: idx, value: r + Double(val.translation.height / max(h, 1)))
                                         }
                                 )
                         }
                         ForEach(Array(cCuts.enumerated()), id: \.offset) { idx, c in
                             Capsule()
                                 .fill(YohakuTheme.liveAccent)
-                                .frame(width: 6, height: 44)
+                                .frame(width: 7, height: 48)
+                                .contentShape(Rectangle().inset(by: -6))
                                 .position(x: left + w * c, y: top + h * 0.5)
                                 .gesture(
                                     DragGesture(minimumDistance: 1)
                                         .onEnded { val in
-                                            let next = c + Double(val.translation.width / max(w, 1))
-                                            vm.setSliceCut(isRow: false, index: idx, value: next)
+                                            vm.setSliceCut(isRow: false, index: idx, value: c + Double(val.translation.width / max(w, 1)))
                                         }
                                 )
                         }
@@ -845,14 +855,17 @@ struct CanvasStageView: View {
             if !vm.cleanPreview && !vm.photos.isEmpty {
                 VStack {
                     HStack {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             Button {
                                 vm.toggleCleanPreview()
                             } label: {
                                 Label("净览 (P)", systemImage: "eye")
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .font(.system(size: 11, weight: .medium))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .contentShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(StudioPressButtonStyle(cornerRadius: 12))
 
                             if vm.effectiveHDR {
                                 StudioPillBadge("HDR EDR", tint: YohakuTheme.hdrAccent)
@@ -863,26 +876,26 @@ struct CanvasStageView: View {
                             if vm.hdrPassthrough {
                                 StudioPillBadge("对比原片", tint: .blue)
                             }
-                            if vm.isRenderingTile {
+                            if vm.isRenderingTile || vm.isRenderingPreview {
                                 ProgressView().controlSize(.mini).scaleEffect(0.75)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                         .yohakuGlass(in: Capsule(), interactive: true)
                         Spacer()
                     }
-                    .padding(.leading, 12)
-                    .padding(.top, 12)
+                    .padding(.leading, 14)
+                    .padding(.top, 14)
                     Spacer()
                 }
             }
 
-            // Bottom floating Liquid Glass HUD
+            // Bottom floating Liquid Glass HUD (full hit-target buttons!)
             if !vm.cleanPreview && !vm.photos.isEmpty {
                 VStack {
                     Spacer()
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         StudioIconButton(
                             systemName: "hand.draw",
                             helpText: "浏览平移模式 (H)",
@@ -895,54 +908,66 @@ struct CanvasStageView: View {
                             isActive: vm.interactionMode == .edit
                         ) { vm.interactionMode = .edit }
 
-                        Divider().frame(height: 15)
+                        Divider().frame(height: 16).padding(.horizontal, 2)
 
                         Button {
-                            vm.zoom = max(0.05, vm.zoom / 1.2)
+                            vp.zoom = max(0.05, vp.zoom / 1.2)
                         } label: {
-                            Image(systemName: "minus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 20)
+                            Image(systemName: "minus")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 6))
 
                         Button {
                             vm.requestFitCanvas()
                         } label: {
-                            Text("\(Int(round(vm.zoom * 100)))%")
+                            Text("\(Int(round(vp.zoom * 100)))%")
                                 .font(YohakuTheme.monoFont)
                                 .foregroundStyle(.primary)
-                                .frame(minWidth: 42)
+                                .frame(minWidth: 44, minHeight: 26)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 6))
                         .help("适配画布 (⌘0)")
 
                         Button {
-                            vm.zoom = min(8.0, vm.zoom * 1.2)
+                            vp.zoom = min(8.0, vp.zoom * 1.2)
                         } label: {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 20)
+                            Image(systemName: "plus")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 6))
 
                         Button {
-                            vm.zoom = 1.0
-                            vm.panOffset = .zero
+                            vm.zoomTo100()
                         } label: {
                             Text("100%")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .frame(minHeight: 26)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 6))
                         .help("100% 原寸 (⌘1)")
 
                         Button {
                             vm.requestFitCanvas()
                         } label: {
                             Text("适应")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .frame(minHeight: 26)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 6))
 
-                        Divider().frame(height: 15)
+                        Divider().frame(height: 16).padding(.horizontal, 2)
 
                         Picker("画质", selection: $vm.previewQuality) {
                             ForEach(StudioPreviewQuality.allCases) { q in
@@ -951,32 +976,30 @@ struct CanvasStageView: View {
                         }
                         .pickerStyle(.segmented)
                         .controlSize(.small)
-                        .frame(width: 122)
+                        .frame(width: 132)
                         .onChange(of: vm.previewQuality) { _, _ in
-                            vm.recomputeLayoutAndRender()
+                            vm.scheduleLayoutAndRender(isInteractiveDrag: false)
                         }
 
                         Button {
                             vm.trueHdrPreview.toggle()
+                            vm.scheduleLayoutAndRender(isInteractiveDrag: false)
                         } label: {
                             StudioPillBadge(
                                 vm.effectiveHDR ? "EDR" : "SDR",
                                 tint: vm.effectiveHDR ? YohakuTheme.hdrAccent : .secondary
                             )
+                            .padding(.horizontal, 2)
+                            .frame(minHeight: 26)
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 12))
                         .help("切换 Metal XDR 真 HDR 预览")
-
-                        if vm.isRenderingPreview {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .scaleEffect(0.75)
-                        }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
+                    .padding(.vertical, 5)
                     .yohakuGlass(in: Capsule(), interactive: true)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 16)
                 }
             }
         }

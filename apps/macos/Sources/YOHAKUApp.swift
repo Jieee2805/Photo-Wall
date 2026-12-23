@@ -8,13 +8,13 @@ struct YOHAKUApp: App {
     var body: some Scene {
         WindowGroup("余白 · YOHAKU") {
             StudioWorkspaceView(vm: vm)
-                .frame(minWidth: 1080, minHeight: 680)
+                .frame(minWidth: 1120, minHeight: 700)
                 .onOpenURL { url in
                     vm.handleIncomingURL(url)
                 }
         }
         .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("打开照片文件夹…") { vm.pickAndLoadFolder() }
@@ -50,11 +50,8 @@ struct YOHAKUApp: App {
                 Button("实况预览开关") { vm.toggleLivePreviewAll() }
                 Button("适配画布") { vm.requestFitCanvas() }
                     .keyboardShortcut("0", modifiers: [.command])
-                Button("100% 原寸") {
-                    vm.zoom = 1.0
-                    vm.panOffset = .zero
-                }
-                .keyboardShortcut("1", modifiers: [.command])
+                Button("100% 原寸") { vm.zoomTo100() }
+                    .keyboardShortcut("1", modifiers: [.command])
                 Divider()
                 Button(vm.cleanPreview ? "退出净览模式" : "净览模式") {
                     vm.toggleCleanPreview()

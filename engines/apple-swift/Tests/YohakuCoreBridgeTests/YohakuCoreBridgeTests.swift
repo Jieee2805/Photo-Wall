@@ -237,5 +237,63 @@ struct YohakuCoreBridgeTests {
         let toneJSON = try JSONHelpers.stringify(appliedDict["tone"] ?? [:])
         let toned = YohakuEngineAPI.applyLiveTone(to: split.photosHDR, toneJSON: Data(toneJSON.utf8), isHDR: true)
         #expect(toned.extent.width == split.photosHDR.extent.width)
+
+        let interactiveHDR = try YohakuEngineAPI.renderInteractivePreview(manifestJSON: Data(manifestJSON.utf8), activeHDR: true)
+        #expect(interactiveHDR.extent.width == split.background.extent.width)
+        let interactiveSDR = try YohakuEngineAPI.renderInteractivePreview(manifestJSON: Data(manifestJSON.utf8), activeHDR: false)
+        #expect(interactiveSDR.extent.height == split.background.extent.height)
+    }
+
+    @Test func `GPU MTLTexture round-trip into CIRenderDestination isFlipped preserves top=RED bottom=BLUE`() throws {
+        let device = try #require(YohakuEngineAPI.metalDevice)
+        let queue = try #require(device.makeCommandQueue())
+        let w = 64, h = 64
+        let cs = YohakuEngineAPI.displayP3
+        let ctx = try #require(CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(red: 1, green: 0, blue: 0, alpha: 1) // Top half = RED
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h / 2))
+        ctx.setFillColor(red: 0, green: 0, blue: 1, alpha: 1) // Bottom half = BLUE
+        ctx.fill(CGRect(x: 0, y: h / 2, width: w, height: h / 2))
+        let topDownCG = try #require(ctx.makeImage())
+        let rawCI = CIImage(cgImage: topDownCG)
+
+        // Intermediate GPU texture (same path as HDRCompositor.renderToGPUTexture)
+        let interDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
+        interDesc.usage = [.shaderRead, .renderTarget]
+        interDesc.storageMode = .private
+        let interTex = try #require(device.makeTexture(descriptor: interDesc))
+        let interCmd = try #require(queue.makeCommandBuffer())
+        let interDest = CIRenderDestination(width: w, height: h, pixelFormat: .rgba8Unorm, commandBuffer: interCmd, mtlTextureProvider: { interTex })
+        interDest.colorSpace = cs
+        interDest.isFlipped = false
+        _ = try YohakuEngineAPI.sharedCIContext.startTask(toRender: rawCI, to: interDest)
+        interCmd.commit()
+        interCmd.waitUntilCompleted()
+        let roundTripped = try #require(CIImage(mtlTexture: interTex, options: [.colorSpace: cs]))
+
+        // Render roundTripped to destination texture with isFlipped = true
+        let outDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
+        outDesc.usage = [.renderTarget, .shaderRead]
+        let outTex = try #require(device.makeTexture(descriptor: outDesc))
+        let cmd = try #require(queue.makeCommandBuffer())
+        let dest = CIRenderDestination(width: w, height: h, pixelFormat: .rgba8Unorm, commandBuffer: cmd, mtlTextureProvider: { outTex })
+        dest.colorSpace = cs
+        dest.isFlipped = true
+        _ = try YohakuEngineAPI.sharedCIContext.startTask(toRender: roundTripped, to: dest)
+        cmd.commit()
+        cmd.waitUntilCompleted()
+
+        var topPx = [UInt8](repeating: 0, count: 4)
+        var botPx = [UInt8](repeating: 0, count: 4)
+        outTex.getBytes(&topPx, bytesPerRow: w * 4, from: MTLRegionMake2D(w / 2, 4, 1, 1), mipmapLevel: 0)
+        outTex.getBytes(&botPx, bytesPerRow: w * 4, from: MTLRegionMake2D(w / 2, h - 5, 1, 1), mipmapLevel: 0)
+
+        #expect(topPx[0] > 200 && topPx[2] < 50, "Expected top row RED after MTLTexture round-trip, got \(topPx)")
+        #expect(botPx[2] > 200 && botPx[0] < 50, "Expected bottom row BLUE after MTLTexture round-trip, got \(botPx)")
     }
 }

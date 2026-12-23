@@ -2,10 +2,10 @@ import SwiftUI
 import AppKit
 import YohakuCoreBridge
 import YohakuDesignSystem
+import YohakuEngine
 
 struct ToneInspectorView: View {
     @Bindable var vm: StudioViewModel
-    private let cache = NativeSwatchCache.shared
 
     private var samplePhotoPath: String? {
         if let sel = vm.selectedPhotoId, let a = vm.photos.first(where: { $0.id == sel && !$0.filePath.isEmpty }) {
@@ -62,7 +62,7 @@ struct ToneInspectorView: View {
             .tint(vm.hdrPassthrough ? .blue : nil)
 
             // 3. Smart Auto-Balance
-            let plan = vm.planGradesSummary
+            let plan = vm.cachedPlanGrades
             StudioSectionCard("智能均衡", subtitle: "影调/色温") {
                 HStack(spacing: 5) {
                     StudioChipButton("轻柔", isSelected: false) {
@@ -111,9 +111,10 @@ struct ToneInspectorView: View {
                             vm.setNestedValue("tone", "preset", p.id)
                         } preview: {
                             let toneData = presetToneJSON(presetId: p.id)
-                            if let path = samplePhotoPath,
-                               let img = cache.tonePresetImage(presetId: p.id, samplePhotoPath: path, toneJSON: toneData) {
-                                Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).frame(height: 44).clipped()
+                            if let path = samplePhotoPath {
+                                NativeSwatchImageView(cacheKey: "tone|\(p.id)|\(path)", fallbackHex: "#9AA6AC", height: 44) {
+                                    YohakuEngineAPI.renderTonePresetSwatch(samplePhotoPath: path, toneJSON: toneData, width: 240, height: 128)
+                                }
                             } else {
                                 Color(hex: 0x9AA6AC).frame(height: 44)
                             }

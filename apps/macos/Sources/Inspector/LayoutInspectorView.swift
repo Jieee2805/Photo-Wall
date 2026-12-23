@@ -45,8 +45,9 @@ struct LayoutInspectorView: View {
                             .padding(7)
                             .background(YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(YohakuTheme.hairline, lineWidth: 0.7))
+                            .contentShape(RoundedRectangle(cornerRadius: 8))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StudioPressButtonStyle(cornerRadius: 8))
                         .help(preset.tagline ?? preset.name)
                     }
                 }
@@ -88,8 +89,9 @@ struct LayoutInspectorView: View {
                                         .padding(.vertical, wide ? 6 : 5)
                                         .background(active ? Color.accentColor.opacity(0.11) : YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7))
                                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? Color.accentColor : YohakuTheme.hairline, lineWidth: active ? 1.3 : 0.6))
+                                        .contentShape(RoundedRectangle(cornerRadius: 7))
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 7, hoverHighlight: !active))
                                     .help(preset.desc ?? preset.label)
                                 }
                             }
@@ -184,18 +186,13 @@ struct LayoutInspectorView: View {
                                                 Button {
                                                     vm.setNestedValue(sec, "posterPhotoId", p.id)
                                                 } label: {
-                                                    Group {
-                                                        if let url = vm.thumbnail320URL(for: p.id), let img = NSImage(contentsOf: url) {
-                                                            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-                                                        } else {
-                                                            Color(hexString: p.dominantHex)
-                                                        }
-                                                    }
-                                                    .frame(width: 44, height: 34)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                                                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Color.accentColor : Color.clear, lineWidth: 2))
+                                                    AsyncThumbImage(url: vm.thumbnail320URL(for: p.id), fallbackHex: p.dominantHex)
+                                                        .frame(width: 44, height: 34)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                                                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Color.accentColor : Color.clear, lineWidth: 2))
+                                                        .contentShape(RoundedRectangle(cornerRadius: 5))
                                                 }
-                                                .buttonStyle(.plain)
+                                                .buttonStyle(StudioPressButtonStyle(cornerRadius: 5, hoverHighlight: false))
                                             }
                                         }
                                     }

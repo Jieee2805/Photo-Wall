@@ -3,6 +3,20 @@ import AppKit
 import YohakuCoreBridge
 import YohakuDesignSystem
 
+private struct LibraryFilterOption: Identifiable, Sendable {
+    let id: String
+    let label: String
+}
+
+private let libraryFilterOptions: [LibraryFilterOption] = [
+    .init(id: "all", label: "全部"),
+    .init(id: "hdr", label: "HDR"),
+    .init(id: "live", label: "实况"),
+    .init(id: "hero", label: "主角"),
+    .init(id: "landscape", label: "横图"),
+    .init(id: "portrait", label: "竖图"),
+]
+
 struct LeftSidebarView: View {
     @Bindable var vm: StudioViewModel
 
@@ -10,14 +24,8 @@ struct LeftSidebarView: View {
         vm.catalog.styles.filter { $0.id != "postcard" }
     }
 
-    private var sampleThumbs: [NSImage] {
-        var imgs: [NSImage] = []
-        for p in vm.photos.prefix(6) {
-            if let url = vm.thumbnail320URL(for: p.id), let img = NSImage(contentsOf: url) {
-                imgs.append(img)
-            }
-        }
-        return imgs
+    private var sampleThumbURLs: [URL] {
+        vm.photos.prefix(6).compactMap { vm.thumbnail320URL(for: $0.id) }
     }
 
     var body: some View {
@@ -33,12 +41,12 @@ struct LeftSidebarView: View {
             if vm.leftTab == .styles {
                 ScrollView {
                     VStack(spacing: 9) {
-                        let thumbs = sampleThumbs
+                        let urls = sampleThumbURLs
                         ForEach(visibleStyles) { style in
                             StyleContactSheetCard(
                                 style: style,
                                 isSelected: vm.styleId == style.id,
-                                thumbs: thumbs
+                                thumbURLs: urls
                             ) {
                                 vm.setStyle(style.id)
                             }
@@ -49,11 +57,6 @@ struct LeftSidebarView: View {
             } else {
                 libraryTabContent
             }
-        }
-        .frame(width: 262)
-        .background(.regularMaterial)
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(YohakuTheme.hairline).frame(width: 0.8)
         }
     }
 
@@ -67,20 +70,18 @@ struct LeftSidebarView: View {
         let hidden = Set(vm.hiddenIds)
 
         return VStack(spacing: 0) {
-            // Filter Pills
             VStack(spacing: 7) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
-                    ForEach([("all", "全部"), ("hdr", "HDR"), ("live", "实况"), ("hero", "主角"), ("landscape", "横图"), ("portrait", "竖图")], id: \.0) { id, label in
-                        StudioChipButton(label, isSelected: vm.libraryFilter == id) {
-                            vm.libraryFilter = id
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+                    ForEach(libraryFilterOptions) { opt in
+                        StudioChipButton(opt.label, isSelected: vm.libraryFilter == opt.id) {
+                            vm.libraryFilter = opt.id
                             vm.libraryPage = 0
                         }
                     }
                 }
 
-                // Sort + Month + Camera
-                HStack(spacing: 5) {
-                    Picker("", selection: $vm.librarySort) {
+                HStack(spacing: 6) {
+                    Picker("排序", selection: $vm.librarySort) {
                         Text("时间").tag("time")
                         Text("色相").tag("hue")
                         Text("文件名").tag("name")
@@ -88,7 +89,7 @@ struct LeftSidebarView: View {
                     .labelsHidden()
                     .controlSize(.small)
 
-                    Picker("", selection: $vm.monthFilter) {
+                    Picker("月份", selection: $vm.monthFilter) {
                         Text("全月份").tag("all")
                         ForEach(vm.availableMonths, id: \.self) { m in
                             Text(m).tag(m)
@@ -98,8 +99,8 @@ struct LeftSidebarView: View {
                     .controlSize(.small)
                 }
 
-                HStack(spacing: 5) {
-                    Picker("", selection: $vm.cameraFilter) {
+                HStack(spacing: 6) {
+                    Picker("机型", selection: $vm.cameraFilter) {
                         Text("全部机型").tag("all")
                         ForEach(vm.stats.cameras.keys.sorted(), id: \.self) { cam in
                             Text("\(cam) (\(vm.stats.cameras[cam] ?? 0))").tag(cam)
@@ -111,25 +112,31 @@ struct LeftSidebarView: View {
                     Toggle("批量", isOn: $vm.batchMode)
                         .toggleStyle(.button)
                         .controlSize(.small)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11))
                 }
 
                 if vm.batchMode {
                     VStack(spacing: 5) {
                         HStack {
-                            Text("已选 \(vm.batchSelectedIds.count) 张").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            Text("已选 \(vm.batchSelectedIds.count) 张")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
                             Spacer()
-                            Button("全选") { vm.batchSelectAllVisible() }.font(.system(size: 10)).buttonStyle(.plain)
-                            Button("清空") { vm.batchSelectedIds.removeAll() }.font(.system(size: 10)).buttonStyle(.plain)
+                            Button("全选") { vm.batchSelectAllVisible() }
+                                .font(.system(size: 10.5))
+                                .buttonStyle(StudioPressButtonStyle(cornerRadius: 4))
+                            Button("清空") { vm.batchSelectedIds.removeAll() }
+                                .font(.system(size: 10.5))
+                                .buttonStyle(StudioPressButtonStyle(cornerRadius: 4))
                         }
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
-                            Button("设为主角") { vm.batchSetHero(true) }.controlSize(.mini)
-                            Button("取消主角") { vm.batchSetHero(false) }.controlSize(.mini)
-                            Button("批量隐藏") { vm.batchSetHidden(true) }.controlSize(.mini)
-                            Button("批量恢复") { vm.batchSetHidden(false) }.controlSize(.mini)
+                            Button("设为主角") { vm.batchSetHero(true) }.controlSize(.small)
+                            Button("取消主角") { vm.batchSetHero(false) }.controlSize(.small)
+                            Button("批量隐藏") { vm.batchSetHidden(true) }.controlSize(.small)
+                            Button("批量恢复") { vm.batchSetHidden(false) }.controlSize(.small)
                         }
                     }
-                    .padding(6)
+                    .padding(7)
                     .background(YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7))
                 }
             }
@@ -144,23 +151,16 @@ struct LeftSidebarView: View {
                         let isHero = heroes.contains(asset.id)
                         let isHidden = hidden.contains(asset.id)
                         ZStack {
-                            Group {
-                                if let url = vm.thumbnail320URL(for: asset.id), let img = NSImage(contentsOf: url) {
-                                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-                                } else {
-                                    Color(hexString: asset.dominantHex)
-                                }
-                            }
-                            .frame(height: 68)
-                            .clipped()
-                            .opacity(isHidden ? 0.35 : 1.0)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .stroke(isSel ? Color.accentColor : Color.clear, lineWidth: 2)
-                            )
+                            AsyncThumbImage(url: vm.thumbnail320URL(for: asset.id), fallbackHex: asset.dominantHex)
+                                .frame(height: 68)
+                                .clipped()
+                                .opacity(isHidden ? 0.35 : 1.0)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .stroke(isSel ? Color.accentColor : Color.clear, lineWidth: 2)
+                                )
 
-                            // Top-left badges
                             VStack {
                                 HStack(spacing: 2) {
                                     if asset.isHDR {
@@ -180,25 +180,40 @@ struct LeftSidebarView: View {
                                         Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(YohakuTheme.hdrAccent)
                                     }
                                 }
+                                .padding(2.5)
                                 Spacer()
-                                HStack(spacing: 4) {
+                                HStack(spacing: 2) {
                                     Button { vm.lightboxPhotoId = asset.id } label: {
-                                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8)).foregroundStyle(.white)
-                                    }.buttonStyle(.plain)
+                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                            .font(.system(size: 8.5))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 20, height: 18)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 3, hoverHighlight: false))
                                     Spacer()
                                     Button { vm.toggleHero(photoId: asset.id) } label: {
-                                        Image(systemName: isHero ? "star.fill" : "star").font(.system(size: 8.5)).foregroundStyle(isHero ? YohakuTheme.hdrAccent : .white)
-                                    }.buttonStyle(.plain)
+                                        Image(systemName: isHero ? "star.fill" : "star")
+                                            .font(.system(size: 8.5))
+                                            .foregroundStyle(isHero ? YohakuTheme.hdrAccent : .white)
+                                            .frame(width: 20, height: 18)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 3, hoverHighlight: false))
                                     Button { vm.toggleHidden(photoId: asset.id) } label: {
-                                        Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 8.5)).foregroundStyle(.white)
-                                    }.buttonStyle(.plain)
+                                        Image(systemName: isHidden ? "eye.slash" : "eye")
+                                            .font(.system(size: 8.5))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 20, height: 18)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 3, hoverHighlight: false))
                                 }
-                                .padding(.horizontal, 3)
-                                .padding(.vertical, 2)
-                                .background(Color.black.opacity(0.42))
+                                .background(Color.black.opacity(0.45))
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .onTapGesture {
                             if vm.batchMode {
                                 vm.toggleBatchSelection(photoId: asset.id, extendShift: NSEvent.modifierFlags.contains(.shift))
@@ -219,28 +234,33 @@ struct LeftSidebarView: View {
             if totalPages > 1 {
                 Divider()
                 HStack {
-                    Button { vm.libraryPage = max(0, safePage - 1) } label: { Image(systemName: "chevron.left") }
-                        .disabled(safePage == 0).buttonStyle(.plain)
+                    Button { vm.libraryPage = max(0, safePage - 1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .disabled(safePage == 0)
+                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 5))
                     Spacer()
                     Text("\(safePage + 1) / \(totalPages) 页 · \(filtered.count) 张")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button { vm.libraryPage = min(totalPages - 1, safePage + 1) } label: { Image(systemName: "chevron.right") }
-                        .disabled(safePage >= totalPages - 1).buttonStyle(.plain)
+                    Button { vm.libraryPage = min(totalPages - 1, safePage + 1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .disabled(safePage >= totalPages - 1)
+                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 5))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
             }
         }
     }
 }
 
-/// Live contact-sheet miniature template card reflecting actual loaded library photos.
 private struct StyleContactSheetCard: View {
     let style: StyleMetaModel
     let isSelected: Bool
-    let thumbs: [NSImage]
+    let thumbURLs: [URL]
     let action: () -> Void
 
     var body: some View {
@@ -286,8 +306,9 @@ private struct StyleContactSheetCard: View {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .stroke(isSelected ? Color.accentColor : YohakuTheme.hairline, lineWidth: isSelected ? 1.5 : 0.7)
             )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StudioPressButtonStyle(cornerRadius: 11, hoverHighlight: !isSelected))
     }
 
     @ViewBuilder
@@ -357,7 +378,7 @@ private struct StyleContactSheetCard: View {
             .padding(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(hex: 0xF9F8F5))
-        default: // calendar
+        default:
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 4), spacing: 3) {
                 ForEach(0..<8, id: \.self) { i in
                     VStack(spacing: 1) {
@@ -374,19 +395,17 @@ private struct StyleContactSheetCard: View {
 
     @ViewBuilder
     private func miniPhoto(_ index: Int) -> some View {
-        if !thumbs.isEmpty {
-            Image(nsImage: thumbs[index % thumbs.count])
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .clipped()
+        let colors = ["#8AA2A9", "#D6B79B", "#99A88F", "#C8A69A", "#7E8FA6", "#BAA892"]
+        let hex = colors[index % colors.count]
+        if !thumbURLs.isEmpty {
+            AsyncThumbImage(url: thumbURLs[index % thumbURLs.count], fallbackHex: hex)
         } else {
-            let colors: [UInt32] = [0x8AA2A9, 0xD6B79B, 0x99A88F, 0xC8A69A, 0x7E8FA6, 0xBAA892]
-            Color(hex: colors[index % colors.count])
+            Color(hexString: hex)
         }
     }
 }
 
 #Preview("Left Sidebar") {
     LeftSidebarView(vm: PreviewFixtures.makePreviewViewModel())
-        .frame(height: 640)
+        .frame(width: 268, height: 640)
 }

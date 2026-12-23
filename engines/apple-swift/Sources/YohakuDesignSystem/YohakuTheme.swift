@@ -32,6 +32,10 @@ public enum YohakuTheme {
     public static let radiusMedium: CGFloat = 11
     public static let radiusLarge: CGFloat = 15
 
+    // Minimum comfortable macOS pointer hit target heights
+    public static let controlHeightCompact: CGFloat = 26
+    public static let controlHeightRegular: CGFloat = 28
+
     // Typography (native SF Pro / SF Mono optical sizing)
     public static let sectionTitleFont = Font.system(size: 11.5, weight: .semibold)
     public static let uiFont = Font.system(size: 12, weight: .regular)
@@ -48,6 +52,47 @@ public enum YohakuTheme {
     public static let accentPersimmon = liveAccent
     public static let accentMatcha = successAccent
     public static let accentGold = hdrAccent
+}
+
+/// Instant pointer-down press feedback and full-bounds hit testing for custom buttons.
+public struct StudioPressButtonStyle: ButtonStyle {
+    public var cornerRadius: CGFloat
+    public var hoverHighlight: Bool
+
+    public init(cornerRadius: CGFloat = YohakuTheme.radiusSmall, hoverHighlight: Bool = true) {
+        self.cornerRadius = cornerRadius
+        self.hoverHighlight = hoverHighlight
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        PressBody(configuration: configuration, cornerRadius: cornerRadius, hoverHighlight: hoverHighlight)
+    }
+
+    private struct PressBody: View {
+        let configuration: Configuration
+        let cornerRadius: CGFloat
+        let hoverHighlight: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .background(
+                    Group {
+                        if hoverHighlight && isHovered && !configuration.isPressed {
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .fill(Color.primary.opacity(0.05))
+                        } else if configuration.isPressed {
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .fill(Color.primary.opacity(0.09))
+                        }
+                    }
+                )
+                .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+                .animation(.easeOut(duration: 0.09), value: configuration.isPressed)
+                .onHover { inside in isHovered = inside }
+        }
+    }
 }
 
 public extension View {

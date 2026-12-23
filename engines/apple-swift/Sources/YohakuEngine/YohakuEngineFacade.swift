@@ -84,9 +84,30 @@ public enum YohakuEngineAPI {
         return HDRCompositor.renderLayers(manifest: manifest, useImageCache: useImageCache)
     }
 
-    public static func renderSplitPreviewLayers(manifestJSON: Data, useImageCache: Bool = true) throws -> SplitPreviewLayers {
+    public static func renderInteractivePreview(
+        manifestJSON: Data,
+        activeHDR: Bool,
+        useImageCache: Bool = true
+    ) throws -> CIImage {
         let manifest = try JSONDecoder().decode(RenderSceneManifest.self, from: manifestJSON)
-        let res = HDRCompositor.renderSplitPreviewLayers(manifest: manifest, useImageCache: useImageCache)
+        return HDRCompositor.renderInteractivePreview(
+            manifest: manifest,
+            activeHDR: activeHDR,
+            useImageCache: useImageCache
+        )
+    }
+
+    public static func renderSplitPreviewLayers(
+        manifestJSON: Data,
+        activeHDR: Bool = true,
+        useImageCache: Bool = true
+    ) throws -> SplitPreviewLayers {
+        let manifest = try JSONDecoder().decode(RenderSceneManifest.self, from: manifestJSON)
+        let res = HDRCompositor.renderSplitPreviewLayers(
+            manifest: manifest,
+            activeHDR: activeHDR,
+            useImageCache: useImageCache
+        )
         return SplitPreviewLayers(
             background: res.background,
             photosHDR: res.photosHDR,

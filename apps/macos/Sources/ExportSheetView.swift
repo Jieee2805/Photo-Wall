@@ -351,8 +351,9 @@ struct ExportSheetView: View {
             .padding(8)
             .background(YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(YohakuTheme.hairline, lineWidth: 0.7))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StudioPressButtonStyle(cornerRadius: 8))
     }
 
     @ViewBuilder
@@ -386,8 +387,9 @@ struct ExportSheetView: View {
                         .padding(8)
                         .background(on ? tint.opacity(0.11) : YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8.5))
                         .overlay(RoundedRectangle(cornerRadius: 8.5).stroke(on ? tint : YohakuTheme.hairline, lineWidth: on ? 1.4 : 0.7))
+                        .contentShape(RoundedRectangle(cornerRadius: 8.5))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 8.5, hoverHighlight: !on))
                 }
             }
         }

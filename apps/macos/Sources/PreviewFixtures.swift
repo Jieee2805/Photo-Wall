@@ -140,8 +140,8 @@ enum PreviewFixtures {
             vm.previewLogicalSize = CGSize(width: 2400, height: 1800)
             let warmBg = CIImage(color: CIColor(red: 0.93, green: 0.90, blue: 0.85, alpha: 1.0))
                 .cropped(to: CGRect(x: 0, y: 0, width: 1200, height: 900))
-            vm.previewSDRImage = warmBg
-            vm.previewHDRImage = warmBg
+            vm.previewImage = warmBg
+            vm.previewImageIsHDR = false
         }
         return vm
     }

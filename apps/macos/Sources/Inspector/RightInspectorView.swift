@@ -56,15 +56,12 @@ struct RightInspectorView: View {
                 .padding(10)
             }
         }
-        .frame(width: 318)
-        .background(.regularMaterial)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(YohakuTheme.hairline).frame(width: 0.8)
-        }
+        .background(.clear)
     }
 }
 
 #Preview("Right Inspector") {
     RightInspectorView(vm: PreviewFixtures.makePreviewViewModel())
-        .frame(height: 700)
+        .frame(width: 324, height: 700)
+        .background(.regularMaterial)
 }

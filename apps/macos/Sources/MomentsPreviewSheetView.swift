@@ -161,7 +161,7 @@ struct MomentsPreviewSheetView: View {
     }
 
     private func buildTiles() {
-        let baseCI = vm.previewSDRImage ?? vm.previewHDRImage
+        let baseCI = vm.previewSDRImageForMoments
         guard let ci = baseCI, ci.extent.width > 0, ci.extent.height > 0,
               let cgFull = YohakuEngineAPI.sharedCIContext.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: YohakuEngineAPI.displayP3) else {
             return

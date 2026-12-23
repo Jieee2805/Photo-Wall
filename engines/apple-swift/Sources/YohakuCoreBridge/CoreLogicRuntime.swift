@@ -130,6 +130,10 @@ public final class CoreLogicRuntime: @unchecked Sendable {
     public func generateLayout(photos: [PhotoAssetModel], docJSON: String) throws -> LayoutResultRaw {
         let photosData = try JSONEncoder().encode(photos)
         let photosJSON = String(decoding: photosData, as: UTF8.self)
+        return try generateLayout(photosJSON: photosJSON, docJSON: docJSON)
+    }
+
+    public func generateLayout(photosJSON: String, docJSON: String) throws -> LayoutResultRaw {
         let rawJSON = try invokeString("generateLayoutJSON", args: [photosJSON, docJSON])
         let dict = try JSONHelpers.parseDictionary(rawJSON)
         let placedObj = dict["placed"] ?? []
@@ -190,17 +194,29 @@ public final class CoreLogicRuntime: @unchecked Sendable {
 
     public func planGrades(toneJSON: String, photos: [PhotoAssetModel]) throws -> PlanGradesSummary {
         let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        return try planGrades(toneJSON: toneJSON, photosJSON: photosJSON)
+    }
+
+    public func planGrades(toneJSON: String, photosJSON: String) throws -> PlanGradesSummary {
         let json = try invokeString("planGradesJSON", args: [toneJSON, photosJSON])
         return try JSONDecoder().decode(PlanGradesSummary.self, from: Data(json.utf8))
     }
 
     public func atlasArtJSON(atlasJSON: String, width: Double, height: Double, photos: [PhotoAssetModel], wall: Bool) throws -> String {
         let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        return try atlasArtJSON(atlasJSON: atlasJSON, width: width, height: height, photosJSON: photosJSON, wall: wall)
+    }
+
+    public func atlasArtJSON(atlasJSON: String, width: Double, height: Double, photosJSON: String, wall: Bool) throws -> String {
         return try invokeString("atlasArtJSON", args: [atlasJSON, width, height, photosJSON, wall])
     }
 
     public func atlasMapPick(photos: [PhotoAssetModel], atlasJSON: String, width: Double, height: Double, x: Double, y: Double) throws -> GpsCoordModel? {
         let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        return try atlasMapPick(photosJSON: photosJSON, atlasJSON: atlasJSON, width: width, height: height, x: x, y: y)
+    }
+
+    public func atlasMapPick(photosJSON: String, atlasJSON: String, width: Double, height: Double, x: Double, y: Double) throws -> GpsCoordModel? {
         let json = try invokeString("atlasMapPickJSON", args: [photosJSON, atlasJSON, width, height, x, y])
         if json == "null" { return nil }
         return try JSONDecoder().decode(GpsCoordModel.self, from: Data(json.utf8))
@@ -208,6 +224,10 @@ public final class CoreLogicRuntime: @unchecked Sendable {
 
     public func atlasPlaceNames(photos: [PhotoAssetModel], atlasJSON: String) throws -> AtlasPlaceNamesResult {
         let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        return try atlasPlaceNames(photosJSON: photosJSON, atlasJSON: atlasJSON)
+    }
+
+    public func atlasPlaceNames(photosJSON: String, atlasJSON: String) throws -> AtlasPlaceNamesResult {
         let json = try invokeString("atlasPlaceNamesJSON", args: [photosJSON, atlasJSON])
         return try JSONDecoder().decode(AtlasPlaceNamesResult.self, from: Data(json.utf8))
     }

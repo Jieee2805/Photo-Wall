@@ -23,7 +23,7 @@ struct AtlasInspectorView: View {
 
     var body: some View {
         StudioSectionCard(isWall ? "地图贴纸" : "足迹地图", subtitle: "旅の足跡") {
-            let placesRes = vm.atlasPlaceNamesResult
+            let placesRes = vm.cachedAtlasPlaces
             StudioSwitchRow(
                 isWall ? "把地图贴上墙" : "绘制足迹地图",
                 note: placesRes.locatedCount > 0 ? "\(placesRes.locatedCount) 张有定位 · 点击地图取点" : "暂无定位，可手动添加地点",
@@ -38,16 +38,16 @@ struct AtlasInspectorView: View {
                             }
                             doc[secKey] = sec
                         }
-                        vm.atlasProofVersion += 1
+                        if on { vm.refreshAtlasProofAsync() }
                     }
                 )
             )
 
             if showRoute {
-                // Live clickable Atlas proof image
+                // Live clickable Atlas proof image (loaded asynchronously off MainActor)
                 GeometryReader { geo in
                     Group {
-                        if let proof = vm.refreshAtlasProof(outputWidth: 720) {
+                        if let proof = vm.cachedAtlasProofImage {
                             Image(nsImage: proof)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
@@ -73,6 +73,9 @@ struct AtlasInspectorView: View {
                     }
                 }
                 .frame(height: 150)
+                .task(id: "\(vm.styleId)|\(vm.photos.count)|\(showRoute)") {
+                    vm.refreshAtlasProofAsync()
+                }
 
                 // Accordion 1: Base & Drawing mode
                 StudioAccordion("底图与画法", initiallyExpanded: true) {

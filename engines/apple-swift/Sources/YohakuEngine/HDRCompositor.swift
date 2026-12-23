@@ -792,13 +792,53 @@ enum HDRCompositor {
 
     static let previewImageCache: NSCache<NSString, CIImage> = {
         let c = NSCache<NSString, CIImage>()
-        c.countLimit = 450
+        c.countLimit = 800
         return c
     }()
 
     static func clearPreviewImageCache() {
         previewImageCache.removeAllObjects()
     }
+
+    static func renderToGPUTexture(_ image: CIImage, bounds: CGRect, isHDR: Bool) -> CIImage {
+        let w = max(1, Int(ceil(bounds.width)))
+        let h = max(1, Int(ceil(bounds.height)))
+        let targetCS = isHDR ? linearP3 : displayP3
+        guard let device = metalDevice else {
+            if let cg = sharedContext.createCGImage(image, from: bounds, format: isHDR ? .RGBAh : .RGBA8, colorSpace: targetCS) {
+                return CIImage(cgImage: cg)
+            }
+            return image.cropped(to: bounds)
+        }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: isHDR ? .rgba16Float : .rgba8Unorm,
+            width: w,
+            height: h,
+            mipmapped: false
+        )
+        desc.usage = [.shaderRead, .renderTarget]
+        desc.storageMode = .private
+        guard let tex = device.makeTexture(descriptor: desc) else {
+            return image.cropped(to: bounds)
+        }
+        let shifted = (bounds.minX != 0 || bounds.minY != 0)
+            ? image.transformed(by: CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+            : image
+        let targetBounds = CGRect(x: 0, y: 0, width: w, height: h)
+        if let queue = previewCommandQueue, let cmd = queue.makeCommandBuffer() {
+            let dest = CIRenderDestination(width: w, height: h, pixelFormat: desc.pixelFormat, commandBuffer: cmd, mtlTextureProvider: { tex })
+            dest.colorSpace = targetCS
+            dest.isFlipped = false
+            _ = try? sharedContext.startTask(toRender: shifted, to: dest)
+            cmd.commit()
+            cmd.waitUntilCompleted()
+        } else {
+            sharedContext.render(shifted, to: tex, commandBuffer: nil, bounds: targetBounds, colorSpace: targetCS)
+        }
+        return CIImage(mtlTexture: tex, options: [.colorSpace: targetCS])?.cropped(to: targetBounds) ?? image.cropped(to: bounds)
+    }
+
+    private static let previewCommandQueue: MTLCommandQueue? = metalDevice?.makeCommandQueue()
 
     static func cachedLoadCIImage(path: String, useHDR: Bool, isHDR: Bool, neededEdge: Int, nativeMaxEdge: Int) -> CIImage? {
         let bucket = neededEdge < nativeMaxEdge - 256 ? max(128, min(2048, ((neededEdge + 127) / 128) * 128)) : 0
@@ -807,7 +847,7 @@ enum HDRCompositor {
             return hit
         }
         let photoURL = URL(fileURLWithPath: path)
-        let loaded: CIImage?
+        var loaded: CIImage?
         if bucket > 0,
            let imgSrc = CGImageSourceCreateWithURL(photoURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
            let thumbCG = CGImageSourceCreateThumbnailAtIndex(imgSrc, 0, [
@@ -817,23 +857,36 @@ enum HDRCompositor {
            ] as CFDictionary) {
             let sdrThumb = CIImage(cgImage: thumbCG)
             if useHDR && isHDR {
+                let rawHDR: CIImage
                 if let gm = CIImage(contentsOf: photoURL, options: [.auxiliaryHDRGainMap: true, .applyOrientationProperty: true]) {
                     let gm0 = gm.transformed(by: CGAffineTransform(translationX: -gm.extent.minX, y: -gm.extent.minY))
                     let gmScaled = gm0.transformed(by: CGAffineTransform(
                         scaleX: sdrThumb.extent.width / max(1, gm0.extent.width),
                         y: sdrThumb.extent.height / max(1, gm0.extent.height)
                     ))
-                    loaded = sdrThumb.applyingGainMap(gmScaled)
+                    rawHDR = sdrThumb.applyingGainMap(gmScaled)
                 } else {
-                    loaded = CIImage(contentsOf: photoURL, options: [.expandToHDR: true, .applyOrientationProperty: true]) ?? sdrThumb
+                    rawHDR = CIImage(contentsOf: photoURL, options: [.expandToHDR: true, .applyOrientationProperty: true]) ?? sdrThumb
+                }
+                // Materialize once into cached CGImage so subsequent preview passes hit RAM (<0.1ms) without re-decoding JPEG/gain map
+                if let hdrCG = sharedContext.createCGImage(rawHDR, from: sdrThumb.extent, format: .RGBAh, colorSpace: linearP3) {
+                    loaded = CIImage(cgImage: hdrCG)
+                } else {
+                    loaded = rawHDR
                 }
             } else {
                 loaded = sdrThumb
             }
         } else {
             if useHDR && isHDR {
-                loaded = CIImage(contentsOf: photoURL, options: [.expandToHDR: true, .applyOrientationProperty: true])
+                let rawHDR = CIImage(contentsOf: photoURL, options: [.expandToHDR: true, .applyOrientationProperty: true])
                     ?? CIImage(contentsOf: photoURL, options: [.applyOrientationProperty: true])
+                if let rawHDR,
+                   let hdrCG = sharedContext.createCGImage(rawHDR, from: rawHDR.extent, format: .RGBAh, colorSpace: linearP3) {
+                    loaded = CIImage(cgImage: hdrCG)
+                } else {
+                    loaded = rawHDR
+                }
             } else {
                 loaded = CIImage(contentsOf: photoURL, options: [.applyOrientationProperty: true])
             }
@@ -1698,10 +1751,433 @@ enum HDRCompositor {
         return (outHDR, outSDR)
     }
 
+    // MARK: - Single-Channel Zero-Readback GPU Interactive Preview
+
+    static func renderInteractivePreview(
+        manifest: RenderSceneManifest,
+        activeHDR: Bool,
+        useImageCache: Bool = true
+    ) -> CIImage {
+        let tw = max(1, Int(round(manifest.tileRect.width)))
+        let th = max(1, Int(round(manifest.tileRect.height)))
+        let tileCanvasRect = CGRect(x: 0, y: 0, width: tw, height: th)
+        let fullW = manifest.logicalWidth * manifest.exportScale
+        let fullH = manifest.logicalHeight * manifest.exportScale
+        let s = manifest.exportScale
+        let useHDR = activeHDR && manifest.useHDR && manifest.tone.hdrEnabled
+
+        var acc = CIImage(color: .clear).cropped(to: tileCanvasRect)
+
+        // 1. Background surface
+        let bgCG: CGImage?
+        switch manifest.styleId {
+        case "photowall":
+            bgCG = ProceduralMaterials.renderSurfaceTile(
+                surface: manifest.photowall.surface, tintHex: manifest.photowall.surfaceTint,
+                strength: manifest.photowall.surfaceTextureStrength, vignette: manifest.photowall.vignetteStrength,
+                tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s
+            )
+        case "polaroid":
+            let pol = manifest.polaroid
+            bgCG = ProceduralMaterials.renderSurfaceTile(
+                surface: pol?.surface ?? "linen", tintHex: pol?.surfaceTint ?? "#E6E0D3",
+                strength: pol?.surfaceTextureStrength ?? 0.8, vignette: 0.24,
+                tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s
+            )
+        case "film":
+            let isLight = manifest.film.stockColor == "ivoryLight" || (manifest.film.style ?? "") == "slideMount"
+            let glow = (manifest.film.lightboxGlow ?? true) && !isLight
+            var lightCG: CGImage?
+            if glow, let lCtx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+                let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+                let gColors = [ProceduralMaterials.cgColor("#FFFDF9"), ProceduralMaterials.cgColor("#FCF7EA"), ProceduralMaterials.cgColor("#F1EADB"), ProceduralMaterials.cgColor("#E4DBCA")] as CFArray
+                if let rg = CGGradient(colorsSpace: cs, colors: gColors, locations: [0.0, 0.45, 0.82, 1.0]) {
+                    let cx = CGFloat(fullW * 0.5 - manifest.tileRect.x)
+                    let cy = CGFloat(fullH * 0.48 - manifest.tileRect.y)
+                    lCtx.drawRadialGradient(rg, startCenter: CGPoint(x: cx, y: cy), startRadius: CGFloat(min(fullW, fullH) * 0.12), endCenter: CGPoint(x: cx, y: cy), endRadius: CGFloat(hypot(fullW, fullH) * 0.62), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    lightCG = lCtx.makeImage()
+                }
+            }
+            bgCG = lightCG ?? ProceduralMaterials.renderSurfaceTile(
+                surface: "washi", tintHex: isLight ? "#F6F3EC" : "#E5E0D7",
+                strength: 0.34, vignette: isLight ? 0.08 : 0.16,
+                tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s
+            )
+        case "zine":
+            bgCG = ProceduralMaterials.renderSurfaceTile(surface: "washi", tintHex: manifest.zine.bgColor, strength: 0.28, vignette: 0.08, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+        case "postcard":
+            bgCG = ProceduralMaterials.renderSurfaceTile(surface: manifest.postcard?.surface ?? "kraft", tintHex: manifest.postcard?.surfaceTint ?? "#E2D4BD", strength: manifest.postcard?.surfaceTextureStrength ?? 0.68, vignette: 0.22, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+        case "gallery":
+            bgCG = ProceduralMaterials.renderSurfaceTile(surface: "plaster", tintHex: manifest.gallery?.wallColor ?? "#F2EFE8", strength: 0.28, vignette: 0.16, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+        case "calendar":
+            bgCG = ProceduralMaterials.renderSurfaceTile(surface: "washi", tintHex: manifest.calendar?.bgColor ?? "#F7F4EC", strength: 0.24, vignette: 0.05, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+        default:
+            bgCG = ProceduralMaterials.renderSurfaceTile(surface: "plaster", tintHex: manifest.standard.bgColor, strength: 0.0, vignette: 0.0, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+        }
+        if let bgCG {
+            acc = CIImage(cgImage: bgCG).cropped(to: tileCanvasRect)
+        }
+
+        if (manifest.styleId == "photowall" || manifest.styleId == "gallery"),
+           let id = manifest.photowall.backgroundId,
+           manifest.placed.contains(where: { $0.photoId == id && !$0.hidden }),
+           let asset = manifest.assets.first(where: { $0.id == id }),
+           let img = cachedLoadCIImage(path: asset.filePath, useHDR: false, isHDR: asset.isHDR, neededEdge: Int(max(fullW, fullH)), nativeMaxEdge: max(asset.width, asset.height)) {
+            let mix = CGFloat(manifest.photowall.backgroundMix ?? 0.45)
+            let wp = fitCover(source: img, targetWidth: fullW, targetHeight: fullH, cropX: 0, cropY: 0, cropZoom: 1)
+                .transformed(by: CGAffineTransform(translationX: -manifest.tileRect.x, y: manifest.tileRect.height + manifest.tileRect.y - fullH))
+                .cropped(to: tileCanvasRect)
+                .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: mix)])
+            acc = wp.composited(over: acc).cropped(to: tileCanvasRect)
+        }
+
+        // Underlay decorations (including poster photo mask)
+        if !manifest.decorations.isEmpty, let dCtx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+            dCtx.clear(tileCanvasRect)
+            var masked = false
+            if let d = manifest.decorations.first(where: { $0.kind == "poster" }),
+               let mark = d.art?.first, let id = mark.photoId,
+               let asset = manifest.assets.first(where: { $0.id == id }) {
+                ProceduralMaterials.drawDecorations(ctx: dCtx, decorations: [d], styleId: manifest.styleId, filmCfg: manifest.film, zineCfg: manifest.zine, tileRect: manifest.tileRect, exportScale: s, usePbr3D: manifest.materialRenderMode == "pbr3d")
+                if let matte = dCtx.makeImage(),
+                   let src = cachedLoadCIImage(path: asset.filePath, useHDR: useHDR, isHDR: asset.isHDR, neededEdge: Int(max(d.width, d.height) * s * 1.4), nativeMaxEdge: max(asset.width, asset.height)) {
+                    let mask = CIImage(cgImage: matte)
+                    let fitted = fitCover(source: src, targetWidth: d.width * s, targetHeight: d.height * s, cropX: mark.cropX ?? 0, cropY: mark.cropY ?? 0, cropZoom: mark.zoom ?? 1)
+                        .transformed(by: CGAffineTransform(translationX: d.x * s - manifest.tileRect.x, y: manifest.tileRect.height + manifest.tileRect.y - (d.y + d.height) * s))
+                    acc = fitted.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: acc, kCIInputMaskImageKey: mask]).cropped(to: tileCanvasRect)
+                    masked = true
+                }
+                dCtx.clear(tileCanvasRect)
+            }
+            ProceduralMaterials.drawDecorations(
+                ctx: dCtx,
+                decorations: manifest.decorations.filter { $0.kind != "ephemera" && $0.kind != "sticker" && !(masked && $0.kind == "poster") },
+                styleId: manifest.styleId, filmCfg: manifest.film, zineCfg: manifest.zine,
+                tileRect: manifest.tileRect, exportScale: s, usePbr3D: manifest.materialRenderMode == "pbr3d"
+            )
+            if let dCG = dCtx.makeImage() {
+                acc = CIImage(cgImage: dCG).composited(over: acc).cropped(to: tileCanvasRect)
+            }
+        }
+
+        var assetById: [String: RenderPhotoAsset] = [:]
+        for a in manifest.assets { assetById[a.id] = a }
+        let sortedPlaced = manifest.placed.sorted { $0.zIndex < $1.zIndex }
+        let isFreeform = (manifest.styleId == "photowall" || manifest.styleId == "polaroid")
+        let isSlideMount = (manifest.styleId == "film" && (manifest.film.style ?? "") == "slideMount")
+        let isPostcard = manifest.styleId == "postcard"
+        let isGallery = manifest.styleId == "gallery"
+        let isHasselblad = (manifest.styleId == "film" && (manifest.film.style ?? "") == "hasselblad")
+        let tileRectExpanded = CGRect(x: manifest.tileRect.x - 160 * s, y: manifest.tileRect.y - 160 * s, width: manifest.tileRect.width + 320 * s, height: manifest.tileRect.height + 320 * s)
+
+        let visibleItems: [(RenderPlacedPhoto, RenderPhotoAsset)] = sortedPlaced.compactMap { item in
+            if item.hidden { return nil }
+            guard let asset = assetById[item.photoId] else { return nil }
+            let diag = hypot(item.width * s, item.height * s) * 0.68
+            return CGRect(x: item.x * s - diag, y: item.y * s - diag, width: diag * 2, height: diag * 2).intersects(tileRectExpanded) ? (item, asset) : nil
+        }
+
+        let baseCube = buildColorCubeData(tone: manifest.tone)
+        let batchSize = 32
+        let matLock = NSLock()
+        struct PreviewPatch {
+            let backing: CIImage?
+            let photo: CIImage?
+            let overlay: CIImage?
+        }
+
+        var bStart = 0
+        while bStart < visibleItems.count {
+            let bEnd = min(visibleItems.count, bStart + batchSize)
+            let batchSlice = Array(visibleItems[bStart..<bEnd])
+            var prepped = [PreviewPatch?](repeating: nil, count: batchSlice.count)
+            let pLock = NSLock()
+
+            DispatchQueue.concurrentPerform(iterations: batchSlice.count) { bi in
+                let (item, asset) = batchSlice[bi]
+                let patch: PreviewPatch = autoreleasepool {
+                    let outerW = item.width * s
+                    let outerH = item.height * s
+                    let cx = item.x * s
+                    let cy = item.y * s
+                    let frameId: String = manifest.styleId == "photowall" ? (item.frameOverride ?? manifest.photowall.frame) : (manifest.styleId == "polaroid" ? "polaroid" : (isGallery ? "galleryMat" : "borderless"))
+                    let borderScale: Double = manifest.styleId == "photowall" ? manifest.photowall.frameBorderWidth : (isGallery ? (manifest.gallery?.matWidth ?? 1.1) : 1.0)
+                    let innerRect: CGRect = {
+                        if isPostcard {
+                            let ins = min(outerW, outerH) * 0.055
+                            return CGRect(x: ins, y: ins, width: max(4, outerW - ins * 2), height: max(4, outerH - ins * 2))
+                        }
+                        if isSlideMount {
+                            return CGRect(x: outerW * 0.11, y: outerH * 0.13, width: max(4, outerW * 0.78), height: max(4, outerH * 0.74))
+                        }
+                        return ProceduralMaterials.computeInnerPhotoRect(outerW: outerW, outerH: outerH, frame: frameId, borderScale: borderScale)
+                    }()
+                    let shadowElev = manifest.styleId == "photowall" ? manifest.photowall.shadowElevation : (isPostcard ? (manifest.postcard?.shadowElevation ?? 0.9) : 0.0)
+                    let shadowSoft = manifest.styleId == "photowall" ? manifest.photowall.shadowSoftness : 1.1
+                    let lightAng = manifest.styleId == "photowall" ? manifest.photowall.lightAngle : 132
+                    let padMargin = (isFreeform || isPostcard || isGallery) ? max(28.0 * s, min(outerW, outerH) * 0.25 * max(0.8, shadowElev)) : 8.0 * s
+                    let patchW = max(2, Int(ceil(outerW + padMargin * 2)))
+                    let patchH = max(2, Int(ceil(outerH + padMargin * 2)))
+                    let localOuter = CGRect(x: padMargin, y: padMargin, width: outerW, height: outerH)
+                    let localInner = CGRect(x: padMargin + innerRect.minX, y: padMargin + innerRect.minY, width: innerRect.width, height: innerRect.height)
+                    let tileCenterX = CGFloat(cx - manifest.tileRect.x)
+                    let tileCenterY = CGFloat(manifest.tileRect.height - (cy - manifest.tileRect.y))
+                    let rotRad = CGFloat(-item.rotation * .pi / 180.0)
+                    let placePatch: (CIImage) -> CIImage = { img in
+                        img.transformed(by: CGAffineTransform(translationX: -CGFloat(patchW) * 0.5, y: -CGFloat(patchH) * 0.5)
+                            .concatenating(CGAffineTransform(rotationAngle: rotRad))
+                            .concatenating(CGAffineTransform(translationX: tileCenterX, y: tileCenterY)))
+                    }
+
+                    var backCI: CIImage?
+                    if isFreeform && frameId != "postcard", let fCtx = ProceduralMaterials.makeTopDownContext(width: patchW, height: patchH) {
+                        fCtx.clear(CGRect(x: 0, y: 0, width: patchW, height: patchH))
+                        ProceduralMaterials.drawFrameBacking(
+                            ctx: fCtx, outerRect: localOuter, innerRect: localInner,
+                            frame: frameId, frameColorHex: manifest.photowall.frameColor, lift: manifest.photowall.lift,
+                            shadowElevation: shadowElev, shadowStrength: manifest.photowall.shadowStrength ?? 1, shadowSoftness: shadowSoft, shadowWarmth: manifest.photowall.shadowWarmth,
+                            lightAngleDeg: lightAng, decorSeed: item.decorSeed ?? 12345, scale: CGFloat(s),
+                            asset: asset, showPolaroidCaption: manifest.photowall.polaroidCaption,
+                            showDateInCaption: manifest.photowall.showDateStamp ?? true, captionOverride: item.captionOverride,
+                            showCameraInCaption: manifest.photowall.showCameraStamp ?? true
+                        )
+                        if let cg = fCtx.makeImage() { backCI = placePatch(CIImage(cgImage: cg)) }
+                    } else if (isSlideMount || isPostcard || frameId == "postcard"), let art = item.art, let ctx = ProceduralMaterials.makeTopDownContext(width: patchW, height: patchH) {
+                        ctx.clear(CGRect(x: 0, y: 0, width: patchW, height: patchH))
+                        let elevation = (isSlideMount ? 0.55 : shadowElev) * s
+                        ctx.setShadow(offset: CGSize(width: 3 * elevation, height: -8 * elevation), blur: 16 * elevation * (isFreeform ? shadowSoft : 1), color: ProceduralMaterials.cgColor("#271b10", alpha: 0.23 * (isFreeform ? (manifest.photowall.shadowStrength ?? 1) : 1)))
+                        let r = (art.first?.r ?? 0) * s
+                        ctx.setFillColor(ProceduralMaterials.cgColor(art.first?.ink ?? "#fbf6e7"))
+                        ctx.addPath(CGPath(roundedRect: localOuter, cornerWidth: r, cornerHeight: r, transform: nil))
+                        ctx.fillPath()
+                        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                        ctx.translateBy(x: localOuter.minX, y: localOuter.minY)
+                        ctx.scaleBy(x: s, y: s)
+                        ProceduralMaterials.drawPrint(ctx, art)
+                        if let cg = ctx.makeImage() { backCI = placePatch(CIImage(cgImage: cg)) }
+                    } else if isGallery, let gal = manifest.gallery, let gCtx = ProceduralMaterials.makeTopDownContext(width: patchW, height: patchH) {
+                        gCtx.clear(CGRect(x: 0, y: 0, width: patchW, height: patchH))
+                        if let art = item.art {
+                            let depth = min(outerW, outerH) * 0.035
+                            gCtx.setShadow(offset: CGSize(width: depth * 0.5, height: -depth * 1.5), blur: depth * 2.4, color: ProceduralMaterials.cgColor("#261e18", alpha: 0.28))
+                            gCtx.setFillColor(ProceduralMaterials.cgColor("#654832"))
+                            gCtx.fill(localOuter)
+                            gCtx.setShadow(offset: .zero, blur: 0, color: nil)
+                            gCtx.saveGState()
+                            gCtx.translateBy(x: localOuter.minX, y: localOuter.minY)
+                            gCtx.scaleBy(x: s, y: s)
+                            ProceduralMaterials.drawPrint(gCtx, art)
+                            gCtx.restoreGState()
+                        } else {
+                            ProceduralMaterials.drawGalleryFrameBacking(ctx: gCtx, outerRect: localOuter, innerRect: localInner, material: gal.frameMaterial, placardText: item.placardText, showPlacard: gal.showPlacards, scale: CGFloat(s))
+                        }
+                        if let cg = gCtx.makeImage() { backCI = placePatch(CIImage(cgImage: cg)) }
+                    } else if manifest.styleId == "standard" && manifest.standard.borderWidth > 0.1, let bCtx = ProceduralMaterials.makeTopDownContext(width: patchW, height: patchH) {
+                        bCtx.clear(CGRect(x: 0, y: 0, width: patchW, height: patchH))
+                        let cr = manifest.standard.tileShape == "circle" ? min(outerW, outerH) * 0.5 : (manifest.standard.tileShape == "rounded" ? min(outerW, outerH) * 0.14 : min(min(outerW, outerH) * 0.5, manifest.standard.cornerRadius * s))
+                        bCtx.setFillColor(ProceduralMaterials.cgColor(manifest.standard.borderColor))
+                        bCtx.addPath(CGPath(roundedRect: localOuter, cornerWidth: cr, cornerHeight: cr, transform: nil))
+                        bCtx.fillPath()
+                        if let cg = bCtx.makeImage() { backCI = placePatch(CIImage(cgImage: cg)) }
+                    }
+
+                    var outPhoto: CIImage?
+                    let toneCube = item.photoTone.map { buildColorCubeData(tone: $0) } ?? baseCube
+                    let bw = manifest.styleId == "standard" ? CGFloat(manifest.standard.borderWidth * s) : 0
+                    let photoTargetW = max(2, localInner.width - bw * 2)
+                    let photoTargetH = max(2, localInner.height - bw * 2)
+                    let photoCorner: CGFloat = manifest.styleId == "standard" ? (manifest.standard.tileShape == "circle" ? min(photoTargetW, photoTargetH) * 0.5 : (manifest.standard.tileShape == "rounded" ? min(photoTargetW, photoTargetH) * 0.14 : CGFloat(max(0, manifest.standard.cornerRadius * s - bw)))) : 0
+                    let offsetX = localInner.minX + bw
+                    let offsetY = CGFloat(patchH) - (localInner.maxY - bw)
+                    let patchTransform = CGAffineTransform(translationX: offsetX, y: offsetY)
+                        .concatenating(CGAffineTransform(translationX: -CGFloat(patchW) * 0.5, y: -CGFloat(patchH) * 0.5))
+                        .concatenating(CGAffineTransform(rotationAngle: rotRad))
+                        .concatenating(CGAffineTransform(translationX: tileCenterX, y: tileCenterY))
+
+                    let neededEdge = max(64, Int(ceil(max(photoTargetW, photoTargetH) * 1.5 * max(1, CGFloat(item.cropZoom)))))
+                    let nativeMaxEdge = max(asset.width, asset.height)
+                    let src = useImageCache
+                        ? cachedLoadCIImage(path: asset.filePath, useHDR: useHDR, isHDR: asset.isHDR, neededEdge: neededEdge, nativeMaxEdge: nativeMaxEdge)
+                        : CIImage(contentsOf: URL(fileURLWithPath: asset.filePath), options: useHDR && asset.isHDR ? [.expandToHDR: true, .applyOrientationProperty: true] : [.applyOrientationProperty: true])
+
+                    if let base = src {
+                        var fit = fitCover(source: base, targetWidth: photoTargetW, targetHeight: photoTargetH, cropX: item.cropX, cropY: item.cropY, cropZoom: item.cropZoom)
+                        fit = applyToneFilter(to: fit, cubeInfo: toneCube, isHDR: useHDR, gain: useHDR ? (item.highlightGain ?? 1) : 1)
+                        if useHDR && !asset.isHDR { fit = expandHighlights(fit, amount: manifest.tone.expandSDR ?? 0) }
+                        if useHDR {
+                            let maxHead = CGFloat(max(1.0, manifest.tone.hdrHeadroom))
+                            if maxHead < 8.0, let clampF = CIFilter(name: "CIColorClamp", parameters: [
+                                kCIInputImageKey: fit,
+                                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                                "inputMaxComponents": CIVector(x: maxHead, y: maxHead, z: maxHead, w: 1),
+                            ])?.outputImage { fit = clampF }
+                        }
+                        let blur = manifest.styleId == "standard" ? (manifest.standard.edgeBlur ?? 0) : 0
+                        fit = edgeFocus(fit, amount: blur, corner: photoCorner)
+                        let grain = manifest.tone.grain ?? 0
+                        fit = photoGrain(fit, amount: grain)
+                        let feather = manifest.styleId == "standard" ? (manifest.standard.feather ?? 0) : 0
+                        if photoCorner > 0.5 || feather > 0,
+                           let maskCG = createClipMask(width: max(1, Int(round(photoTargetW))), height: max(1, Int(round(photoTargetH))), cornerRadius: photoCorner, frame: frameId, decorSeed: item.decorSeed ?? 1, feather: feather) {
+                            let maskCI = CIImage(cgImage: maskCG).transformed(by: CGAffineTransform(scaleX: photoTargetW / CGFloat(maskCG.width), y: photoTargetH / CGFloat(maskCG.height)))
+                            let clear = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: photoTargetW, height: photoTargetH))
+                            if let blend = CIFilter(name: "CIBlendWithMask", parameters: [
+                                kCIInputImageKey: fit, kCIInputBackgroundImageKey: clear, kCIInputMaskImageKey: maskCI,
+                            ])?.outputImage { fit = blend }
+                        }
+                        // Only materialize compact patch when LUT/mask/blur/grain requires binding isolation
+                        let needsMat = !toneCube.isIdentity || photoCorner > 0.5 || feather > 0 || grain > 0 || blur > 0
+                        if needsMat {
+                            matLock.lock()
+                            if let cg = sharedContext.createCGImage(fit, from: fit.extent, format: useHDR ? .RGBAh : .RGBA8, colorSpace: useHDR ? linearP3 : displayP3) {
+                                fit = CIImage(cgImage: cg)
+                            }
+                            matLock.unlock()
+                        }
+                        outPhoto = fit.transformed(by: patchTransform)
+                    }
+
+                    var overCI: CIImage?
+                    let needsFastener = isFreeform && manifest.styleId == "photowall"
+                    let fastenerId = item.fastenerOverride ?? manifest.photowall.fastener
+                    let needContactPencil = isHasselblad && manifest.film.heroGreasePencil && item.isHero
+                    if (needsFastener && fastenerId != "none") || isPostcard || frameId == "postcard" || needContactPencil || isHasselblad {
+                        if let tCtx = ProceduralMaterials.makeTopDownContext(width: patchW, height: patchH) {
+                            tCtx.clear(CGRect(x: 0, y: 0, width: patchW, height: patchH))
+                            if let art = item.imprint {
+                                tCtx.saveGState()
+                                tCtx.translateBy(x: localOuter.minX, y: localOuter.minY)
+                                tCtx.scaleBy(x: s, y: s)
+                                ProceduralMaterials.drawPrint(tCtx, art)
+                                tCtx.restoreGState()
+                            }
+                            if needsFastener && fastenerId != "none" {
+                                let fix = manifest.photowall.mountMode == "twine" ? nil : manifest.photowall.fixing
+                                let dx: Double = fix == "left" ? -0.31 : fix == "right" ? 0.31 : fix == "varied" ? (Double((item.decorSeed ?? 0) % 7) - 3) * 0.095 : 0
+                                let offsets: [Double] = fastenerId == "photoCorners" ? [0] : fix == "pair" ? [-0.31, 0.31] : [dx]
+                                for offset in offsets {
+                                    tCtx.saveGState()
+                                    tCtx.translateBy(x: offset * outerW, y: 0)
+                                    ProceduralMaterials.drawFastener(
+                                        ctx: tCtx, outerRect: localOuter, innerRect: localInner, fastener: fastenerId,
+                                        colorHex: item.fastenerColorOverride ?? manifest.photowall.fastenerColor,
+                                        tapeVariant: fix == nil ? (item.tapeVariant ?? 0) : 0,
+                                        lightAngleDeg: lightAng, decorSeed: item.decorSeed ?? 12345,
+                                        scale: CGFloat(s), usePbr3D: manifest.materialRenderMode == "pbr3d"
+                                    )
+                                    tCtx.restoreGState()
+                                }
+                            }
+                            if isHasselblad {
+                                let ns = max(2.5, min(outerW, outerH) * 0.022)
+                                tCtx.setFillColor(ProceduralMaterials.cgColor(manifest.film.stockColor == "ivoryLight" ? "#F5F2EB" : "#1E1D1B"))
+                                for nyFrac in [0.14, 0.24] {
+                                    let ny = localInner.minY + localInner.height * CGFloat(nyFrac)
+                                    tCtx.beginPath()
+                                    tCtx.move(to: CGPoint(x: localInner.minX - 0.5, y: ny - ns * 0.7))
+                                    tCtx.addLine(to: CGPoint(x: localInner.minX + ns * 1.1, y: ny))
+                                    tCtx.addLine(to: CGPoint(x: localInner.minX - 0.5, y: ny + ns * 0.7))
+                                    tCtx.closePath()
+                                    tCtx.fillPath()
+                                }
+                            }
+                            if needContactPencil {
+                                tCtx.setStrokeColor(ProceduralMaterials.cgColor("#D16652", alpha: 0.85))
+                                tCtx.setLineWidth(max(2.0, min(outerW, outerH) * 0.025))
+                                tCtx.strokeEllipse(in: localInner.insetBy(dx: -6 * CGFloat(s), dy: -6 * CGFloat(s)))
+                            }
+                            if let cg = tCtx.makeImage() { overCI = placePatch(CIImage(cgImage: cg)) }
+                        }
+                    }
+
+                    return PreviewPatch(backing: backCI, photo: outPhoto, overlay: overCI)
+                }
+                pLock.lock()
+                prepped[bi] = patch
+                pLock.unlock()
+            }
+
+            for p in prepped.compactMap({ $0 }) {
+                if let b = p.backing { acc = b.composited(over: acc).cropped(to: tileCanvasRect) }
+                if let ph = p.photo { acc = ph.composited(over: acc).cropped(to: tileCanvasRect) }
+                if let o = p.overlay { acc = o.composited(over: acc).cropped(to: tileCanvasRect) }
+            }
+            acc = renderToGPUTexture(acc, bounds: tileCanvasRect, isHDR: useHDR)
+            bStart = bEnd
+        }
+
+        // Atmosphere lighting
+        let atmMode: String = manifest.atmosphere?.mode ?? ((manifest.styleId == "photowall" && manifest.photowall.komorebi) ? "komorebi" : "none")
+        let atmInt: Double = manifest.atmosphere?.intensity ?? manifest.photowall.komorebiStrength
+        let atmAng: Double = manifest.atmosphere?.angle ?? manifest.photowall.lightAngle
+        let atmSoft: Double = manifest.atmosphere?.softness ?? 0.85
+        let atmWarm: Double = manifest.atmosphere?.warmth ?? 0.66
+        if atmMode != "none" && atmInt > 0.01 {
+            let masks = ProceduralMaterials.makeAtmosphereMasks(mode: atmMode, intensity: atmInt, angleDeg: atmAng, softness: atmSoft, warmth: atmWarm, fullWidth: fullW, fullHeight: fullH)
+            let blurRad = max(2.0, (atmMode == "komorebi" ? 9.0 : atmMode == "venetianSoft" ? 10.0 : 16.0) * atmSoft)
+            let mapToTile: (CGImage) -> CIImage = { cg in
+                let raw = CIImage(cgImage: cg)
+                let blurred = raw.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blurRad]).cropped(to: raw.extent)
+                return blurred
+                    .transformed(by: CGAffineTransform(scaleX: CGFloat(fullW / max(1.0, Double(cg.width))), y: CGFloat(fullH / max(1.0, Double(cg.height)))))
+                    .transformed(by: CGAffineTransform(translationX: -CGFloat(manifest.tileRect.x), y: CGFloat(manifest.tileRect.height - (fullH - manifest.tileRect.y))))
+                    .cropped(to: tileCanvasRect)
+            }
+            if let shCG = masks.shadow {
+                let shadow = mapToTile(shCG).composited(over: CIImage(color: .white).cropped(to: tileCanvasRect)).cropped(to: tileCanvasRect)
+                acc = shadow.applyingFilter(useHDR ? "CIMultiplyCompositing" : "CIMultiplyBlendMode", parameters: [kCIInputBackgroundImageKey: acc]).cropped(to: tileCanvasRect)
+            }
+            if let liCG = masks.light {
+                let glow = mapToTile(liCG)
+                if !useHDR {
+                    acc = glow.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: acc]).cropped(to: tileCanvasRect)
+                } else {
+                    let overBlack = glow.composited(over: CIImage(color: .black).cropped(to: tileCanvasRect))
+                    acc = overBlack.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: acc])
+                        .applyingFilter("CIColorMatrix", parameters: [
+                            "inputRVector": CIVector(x: 2, y: 0, z: 0, w: 0),
+                            "inputGVector": CIVector(x: 0, y: 2, z: 0, w: 0),
+                            "inputBVector": CIVector(x: 0, y: 0, z: 2, w: 0),
+                            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.5),
+                        ]).cropped(to: tileCanvasRect)
+                }
+            }
+        }
+
+        // Top chrome (seals, stickers, outer frame, stamp)
+        let topDecorations = manifest.decorations.filter { $0.kind == "ephemera" || $0.kind == "sticker" }
+        if !topDecorations.isEmpty, let ctx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+            ctx.clear(tileCanvasRect)
+            ProceduralMaterials.drawDecorations(ctx: ctx, decorations: topDecorations, styleId: manifest.styleId, filmCfg: manifest.film, zineCfg: manifest.zine, tileRect: manifest.tileRect, exportScale: s, usePbr3D: manifest.materialRenderMode == "pbr3d")
+            if let cg = ctx.makeImage() { acc = CIImage(cgImage: cg).composited(over: acc).cropped(to: tileCanvasRect) }
+        }
+        if let cf = manifest.canvasFrame, cf.style != "none", let cfCtx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+            cfCtx.clear(tileCanvasRect)
+            ProceduralMaterials.drawCanvasOuterFrame(ctx: cfCtx, frame: cf, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+            if let cfCG = cfCtx.makeImage() { acc = CIImage(cgImage: cfCG).composited(over: acc).cropped(to: tileCanvasRect) }
+        }
+        if manifest.stamp.enabled, let sCtx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+            sCtx.clear(tileCanvasRect)
+            ProceduralMaterials.drawYearEndStamp(ctx: sCtx, stamp: manifest.stamp, totalPhotos: manifest.totalPhotosCount, totalHDR: manifest.totalHDRCount, totalLive: manifest.totalLiveCount, tileRect: manifest.tileRect, fullWidth: fullW, fullHeight: fullH, exportScale: s)
+            if let sCG = sCtx.makeImage() { acc = CIImage(cgImage: sCG).composited(over: acc).cropped(to: tileCanvasRect) }
+        }
+
+        if useHDR {
+            let maxHead = CGFloat(max(1.0, manifest.tone.hdrHeadroom))
+            if let clampF = CIFilter(name: "CIColorClamp", parameters: [
+                kCIInputImageKey: acc,
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: maxHead, y: maxHead, z: maxHead, w: 1),
+            ])?.outputImage { acc = clampF.cropped(to: tileCanvasRect) }
+        }
+        return renderToGPUTexture(acc, bounds: tileCanvasRect, isHDR: useHDR)
+    }
+
     // MARK: - Split Layers for 120fps Live GPU Tone Dragging
 
     static func renderSplitPreviewLayers(
         manifest: RenderSceneManifest,
+        activeHDR: Bool = true,
         useImageCache: Bool = true
     ) -> (background: CIImage, photosHDR: CIImage, photosSDR: CIImage, foreground: CIImage, atmShadow: CIImage?, atmLight: CIImage?, topChrome: CIImage) {
         let tw = max(1, Int(round(manifest.tileRect.width)))
@@ -1710,7 +2186,7 @@ enum HDRCompositor {
         let fullW = manifest.logicalWidth * manifest.exportScale
         let fullH = manifest.logicalHeight * manifest.exportScale
         let s = manifest.exportScale
-        let useHDR = manifest.useHDR && manifest.tone.hdrEnabled
+        let useHDR = activeHDR && manifest.useHDR && manifest.tone.hdrEnabled
 
         var accBg = CIImage(color: .clear).cropped(to: tileCanvasRect)
         var accPhotosSDR = CIImage(color: .clear).cropped(to: tileCanvasRect)
@@ -1926,33 +2402,33 @@ enum HDRCompositor {
 
                     let neededEdge = max(64, Int(ceil(max(photoTargetW, photoTargetH) * 1.5 * max(1, CGFloat(item.cropZoom)))))
                     let nativeMaxEdge = max(asset.width, asset.height)
-                    let srcSDR = useImageCache ? cachedLoadCIImage(path: asset.filePath, useHDR: false, isHDR: asset.isHDR, neededEdge: neededEdge, nativeMaxEdge: nativeMaxEdge) : CIImage(contentsOf: URL(fileURLWithPath: asset.filePath), options: [.applyOrientationProperty: true])
-                    let srcHDR = useHDR ? (asset.isHDR ? (useImageCache ? cachedLoadCIImage(path: asset.filePath, useHDR: true, isHDR: true, neededEdge: neededEdge, nativeMaxEdge: nativeMaxEdge) : CIImage(contentsOf: URL(fileURLWithPath: asset.filePath), options: [.expandToHDR: true, .applyOrientationProperty: true])) : srcSDR) : nil
+                    let srcSDR: CIImage? = !useHDR
+                        ? (useImageCache ? cachedLoadCIImage(path: asset.filePath, useHDR: false, isHDR: asset.isHDR, neededEdge: neededEdge, nativeMaxEdge: nativeMaxEdge) : CIImage(contentsOf: URL(fileURLWithPath: asset.filePath), options: [.applyOrientationProperty: true]))
+                        : nil
+                    let srcHDR: CIImage? = useHDR
+                        ? (useImageCache ? cachedLoadCIImage(path: asset.filePath, useHDR: true, isHDR: asset.isHDR, neededEdge: neededEdge, nativeMaxEdge: nativeMaxEdge) : CIImage(contentsOf: URL(fileURLWithPath: asset.filePath), options: asset.isHDR ? [.expandToHDR: true, .applyOrientationProperty: true] : [.applyOrientationProperty: true]))
+                        : nil
 
-                    if let baseSDR = srcSDR {
-                        var fitSDR = fitCover(source: baseSDR, targetWidth: photoTargetW, targetHeight: photoTargetH, cropX: item.cropX, cropY: item.cropY, cropZoom: item.cropZoom)
-                        var fitHDR = useHDR ? fitCover(source: srcHDR ?? baseSDR, targetWidth: photoTargetW, targetHeight: photoTargetH, cropX: item.cropX, cropY: item.cropY, cropZoom: item.cropZoom) : nil
+                    if let base = (useHDR ? srcHDR : srcSDR) {
+                        var fit = fitCover(source: base, targetWidth: photoTargetW, targetHeight: photoTargetH, cropX: item.cropX, cropY: item.cropY, cropZoom: item.cropZoom)
                         let feather = manifest.styleId == "standard" ? (manifest.standard.feather ?? 0) : 0
                         if photoCorner > 0.5 || feather > 0, let maskCG = createClipMask(width: max(1, Int(round(photoTargetW))), height: max(1, Int(round(photoTargetH))), cornerRadius: photoCorner, frame: frameId, decorSeed: item.decorSeed ?? 1, feather: feather) {
                             let maskCI = CIImage(cgImage: maskCG).transformed(by: CGAffineTransform(scaleX: photoTargetW / CGFloat(maskCG.width), y: photoTargetH / CGFloat(maskCG.height)))
                             let clear = CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: photoTargetW, height: photoTargetH))
-                            if let blend = CIFilter(name: "CIBlendWithMask") {
-                                blend.setValue(fitSDR, forKey: kCIInputImageKey)
-                                blend.setValue(clear, forKey: kCIInputBackgroundImageKey)
-                                blend.setValue(maskCI, forKey: kCIInputMaskImageKey)
-                                if let out = blend.outputImage { fitSDR = out }
-                                if let hImg = fitHDR {
-                                    blend.setValue(hImg, forKey: kCIInputImageKey)
-                                    if let out = blend.outputImage { fitHDR = out }
-                                }
+                            if let blend = CIFilter(name: "CIBlendWithMask", parameters: [kCIInputImageKey: fit, kCIInputBackgroundImageKey: clear, kCIInputMaskImageKey: maskCI])?.outputImage {
+                                fit = blend
                             }
+                            matLock.lock()
+                            if let cg = sharedContext.createCGImage(fit, from: fit.extent, format: useHDR ? .RGBAh : .RGBA8, colorSpace: useHDR ? linearP3 : displayP3) {
+                                fit = CIImage(cgImage: cg)
+                            }
+                            matLock.unlock()
                         }
-                        matLock.lock()
-                        if let mS = sharedContext.createCGImage(fitSDR, from: fitSDR.extent, format: .RGBA8, colorSpace: displayP3) { fitSDR = CIImage(cgImage: mS) }
-                        if useHDR, let hImg = fitHDR, let mH = sharedContext.createCGImage(hImg, from: hImg.extent, format: .RGBAh, colorSpace: linearP3) { fitHDR = CIImage(cgImage: mH) }
-                        matLock.unlock()
-                        outPSDR = fitSDR.transformed(by: patchTransform)
-                        if let hImg = fitHDR { outPHDR = hImg.transformed(by: patchTransform) }
+                        if useHDR {
+                            outPHDR = fit.transformed(by: patchTransform)
+                        } else {
+                            outPSDR = fit.transformed(by: patchTransform)
+                        }
                     }
 
                     var overCI: CIImage?
@@ -2002,10 +2478,13 @@ enum HDRCompositor {
                 if useHDR, let ph = p.photoHDR { accPhotosHDR = ph.composited(over: accPhotosHDR).cropped(to: tileCanvasRect) }
                 if let o = p.overlay { accFg = o.composited(over: accFg).cropped(to: tileCanvasRect) }
             }
-            if let bgCG = sharedContext.createCGImage(accBg, from: tileCanvasRect, format: .RGBA8, colorSpace: displayP3) { accBg = CIImage(cgImage: bgCG) }
-            if let sCG = sharedContext.createCGImage(accPhotosSDR, from: tileCanvasRect, format: .RGBA8, colorSpace: displayP3) { accPhotosSDR = CIImage(cgImage: sCG) }
-            if useHDR, let hCG = sharedContext.createCGImage(accPhotosHDR, from: tileCanvasRect, format: .RGBAh, colorSpace: linearP3) { accPhotosHDR = CIImage(cgImage: hCG) }
-            if let fCG = sharedContext.createCGImage(accFg, from: tileCanvasRect, format: .RGBA8, colorSpace: displayP3) { accFg = CIImage(cgImage: fCG) }
+            accBg = renderToGPUTexture(accBg, bounds: tileCanvasRect, isHDR: false)
+            if useHDR {
+                accPhotosHDR = renderToGPUTexture(accPhotosHDR, bounds: tileCanvasRect, isHDR: true)
+            } else {
+                accPhotosSDR = renderToGPUTexture(accPhotosSDR, bounds: tileCanvasRect, isHDR: false)
+            }
+            accFg = renderToGPUTexture(accFg, bounds: tileCanvasRect, isHDR: false)
             bStart = bEnd
         }
 
@@ -2051,7 +2530,15 @@ enum HDRCompositor {
             if let sCG = sCtx.makeImage() { accTopChrome = CIImage(cgImage: sCG).composited(over: accTopChrome).cropped(to: tileCanvasRect) }
         }
 
-        return (accBg, useHDR ? accPhotosHDR : accPhotosSDR, accPhotosSDR, accFg, atmShadow, atmLight, accTopChrome)
+        return (
+            renderToGPUTexture(accBg, bounds: tileCanvasRect, isHDR: false),
+            useHDR ? renderToGPUTexture(accPhotosHDR, bounds: tileCanvasRect, isHDR: true) : accPhotosSDR,
+            useHDR ? accPhotosSDR : renderToGPUTexture(accPhotosSDR, bounds: tileCanvasRect, isHDR: false),
+            renderToGPUTexture(accFg, bounds: tileCanvasRect, isHDR: false),
+            atmShadow.map { renderToGPUTexture($0, bounds: tileCanvasRect, isHDR: false) },
+            atmLight.map { renderToGPUTexture($0, bounds: tileCanvasRect, isHDR: false) },
+            renderToGPUTexture(accTopChrome, bounds: tileCanvasRect, isHDR: false)
+        )
     }
 
     // MARK: - Scene Export Dispatcher

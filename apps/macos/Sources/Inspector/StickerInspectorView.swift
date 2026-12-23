@@ -26,8 +26,9 @@ struct StickerInspectorView: View {
                             .padding(.vertical, 6)
                             .background(YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 7))
                             .overlay(RoundedRectangle(cornerRadius: 7).stroke(YohakuTheme.hairline, lineWidth: 0.6))
+                            .contentShape(RoundedRectangle(cornerRadius: 7))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 7))
                 }
             }
 
@@ -53,8 +54,9 @@ struct StickerInspectorView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(active ? Color.accentColor.opacity(0.12) : YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(RoundedRectangle(cornerRadius: 6))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(StudioPressButtonStyle(cornerRadius: 6, hoverHighlight: !active))
                 }
             }
 

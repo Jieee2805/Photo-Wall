@@ -82,6 +82,8 @@ public struct StudioAccordion<Content: View>: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .padding(11)
         .yohakuCardSurface()
@@ -207,10 +209,9 @@ public struct StudioSegmentedControl<ID: Hashable & Sendable>: View {
                     }
                 } label: {
                     Text(opt.label)
-                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? .primary : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4.5)
+                        .frame(maxWidth: .infinity, minHeight: YohakuTheme.controlHeightCompact)
                         .background(
                             Group {
                                 if isSelected {
@@ -220,8 +221,9 @@ public struct StudioSegmentedControl<ID: Hashable & Sendable>: View {
                                 }
                             }
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StudioPressButtonStyle(cornerRadius: 6, hoverHighlight: !isSelected))
             }
         }
         .padding(2.5)
@@ -247,10 +249,9 @@ public struct StudioChipButton: View {
     public var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
+                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? .white : .primary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity, minHeight: YohakuTheme.controlHeightCompact)
                 .padding(.horizontal, 6)
                 .background(
                     isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(YohakuTheme.subtleSurface),
@@ -260,8 +261,9 @@ public struct StudioChipButton: View {
                     RoundedRectangle(cornerRadius: YohakuTheme.radiusSmall, style: .continuous)
                         .stroke(isSelected ? Color.accentColor.opacity(0.6) : YohakuTheme.hairline, lineWidth: 0.7)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: YohakuTheme.radiusSmall, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StudioPressButtonStyle(cornerRadius: YohakuTheme.radiusSmall, hoverHighlight: !isSelected))
     }
 }
 
@@ -325,8 +327,9 @@ public struct StudioThumbnailTile<Preview: View>: View {
                 RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                     .stroke(isSelected ? Color.accentColor : YohakuTheme.hairline, lineWidth: isSelected ? 1.5 : 0.7)
             )
+            .contentShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StudioPressButtonStyle(cornerRadius: 8.5, hoverHighlight: !isSelected))
     }
 }
 
@@ -367,9 +370,10 @@ public struct StudioColorSwatchRow: View {
                             Circle()
                                 .stroke(isSelected ? Color.accentColor : YohakuTheme.hairlineStrong, lineWidth: isSelected ? 2 : 0.8)
                         )
-                        .padding(1)
+                        .padding(2)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StudioPressButtonStyle(cornerRadius: 12, hoverHighlight: false))
                 .help(item.name)
             }
         }
@@ -416,15 +420,16 @@ public struct StudioIconButton: View {
     public var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(isActive ? .white : .primary)
-                .frame(width: 26, height: 26)
+                .frame(width: 28, height: 26)
                 .background(
                     isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.clear),
                     in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StudioPressButtonStyle(cornerRadius: 6.5, hoverHighlight: !isActive))
         .help(helpText)
     }
 }

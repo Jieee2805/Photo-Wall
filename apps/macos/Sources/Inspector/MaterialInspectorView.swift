@@ -2,10 +2,23 @@ import SwiftUI
 import AppKit
 import YohakuCoreBridge
 import YohakuDesignSystem
+import YohakuEngine
+
+private struct MaterialOption: Identifiable, Sendable {
+    let id: String
+    let label: String
+}
+
+private let fixingPositionOptions: [MaterialOption] = [
+    .init(id: "center", label: "居中"),
+    .init(id: "left", label: "左上"),
+    .init(id: "right", label: "右上"),
+    .init(id: "pair", label: "左右双枚"),
+    .init(id: "varied", label: "随机错落"),
+]
 
 struct MaterialInspectorView: View {
     @Bindable var vm: StudioViewModel
-    private let cache = NativeSwatchCache.shared
 
     private var samplePhotoPath: String? {
         vm.photos.first(where: { !$0.filePath.isEmpty })?.filePath
@@ -177,7 +190,9 @@ struct MaterialInspectorView: View {
                                     doc["photowall"] = pw
                                 }
                             } preview: {
-                                swatchImageView(cache.surfaceImage(surface: s.id, tintHex: tint), fallbackHex: tint, height: 40)
+                                NativeSwatchImageView(cacheKey: "surf|\(s.id)|\(tint)", fallbackHex: tint, height: 40) {
+                                    YohakuEngineAPI.renderSurfaceSwatch(surface: s.id, tintHex: tint, width: 180, height: 108)
+                                }
                             }
                         }
                     }
@@ -293,7 +308,11 @@ struct MaterialInspectorView: View {
                                     vm.setNestedValue("photowall", "frame", f.id)
                                 }
                             } preview: {
-                                swatchImageView(cache.frameImage(frame: f.id, paperHex: paperHex, borderWidth: bw, samplePhotoPath: samplePhotoPath), fallbackHex: paperHex, height: 58)
+                                let bwKey = String(format: "%.2f", bw)
+                                let sp = samplePhotoPath
+                                NativeSwatchImageView(cacheKey: "frame|\(f.id)|\(paperHex)|\(bwKey)|\(sp ?? "")", fallbackHex: paperHex, height: 58) {
+                                    YohakuEngineAPI.renderFrameSwatch(frame: f.id, paperHex: paperHex, borderWidth: bw, samplePhotoPath: sp, width: 240, height: 144)
+                                }
                             }
                         }
                     }
@@ -363,9 +382,9 @@ struct MaterialInspectorView: View {
                     )
 
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
-                        ForEach([("center", "居中"), ("left", "左上"), ("right", "右上"), ("pair", "左右双枚"), ("varied", "随机错落")], id: \.0) { id, label in
-                            StudioChipButton(label, isSelected: vm.stringValue("photowall", "fixing", default: "center") == id) {
-                                vm.setNestedValue("photowall", "fixing", id)
+                        ForEach(fixingPositionOptions) { opt in
+                            StudioChipButton(opt.label, isSelected: vm.stringValue("photowall", "fixing", default: "center") == opt.id) {
+                                vm.setNestedValue("photowall", "fixing", opt.id)
                             }
                         }
                     }
@@ -395,7 +414,10 @@ struct MaterialInspectorView: View {
                                     vm.setNestedValue("photowall", "fastener", f.id)
                                 }
                             } preview: {
-                                swatchImageView(cache.fastenerImage(fastener: f.id, tintHex: tint, usePbr3D: vm.usePbr3D), fallbackHex: "#E4DFD5", height: 54)
+                                let pbr = vm.usePbr3D
+                                NativeSwatchImageView(cacheKey: "fas|\(f.id)|\(tint)|\(pbr ? 1 : 0)", fallbackHex: "#E4DFD5", height: 54) {
+                                    YohakuEngineAPI.renderFastenerSwatch(fastener: f.id, tintHex: tint, usePbr3D: pbr, width: 240, height: 144)
+                                }
                             }
                         }
                     }
@@ -445,7 +467,9 @@ struct MaterialInspectorView: View {
                 StudioThumbnailTile(title: a.label, subtitle: a.jpLabel, isSelected: active) {
                     vm.setNestedValue("atmosphere", "mode", a.id)
                 } preview: {
-                    swatchImageView(cache.atmosphereImage(mode: a.id), fallbackHex: "#DDD8CE", height: 50)
+                    NativeSwatchImageView(cacheKey: "atm|\(a.id)", fallbackHex: "#DDD8CE", height: 50) {
+                        YohakuEngineAPI.renderAtmosphereSwatch(mode: a.id, width: 240, height: 144)
+                    }
                 }
             }
         }
@@ -539,7 +563,10 @@ struct MaterialInspectorView: View {
                         StudioThumbnailTile(title: c.name, subtitle: "ISO \(c.iso ?? "")", isSelected: active) {
                             vm.setNestedValue("film", "cartridge", active ? "none" : c.id)
                         } preview: {
-                            swatchImageView(cache.canisterImage(stock: c.id, lipSide: lip, usePbr3D: vm.usePbr3D), fallbackHex: c.swatch?.first ?? "#2B2825", height: 64)
+                            let pbr = vm.usePbr3D
+                            NativeSwatchImageView(cacheKey: "can|\(c.id)|\(lip)|\(pbr ? 1 : 0)", fallbackHex: c.swatch?.first ?? "#2B2825", height: 64) {
+                                YohakuEngineAPI.renderCanisterSwatch(stock: c.id, lipSide: lip, usePbr3D: pbr, width: 160, height: 180)
+                            }
                         }
                     }
                 }
@@ -663,27 +690,8 @@ struct MaterialInspectorView: View {
     }
 
     @ViewBuilder
-    private func swatchImageView(_ image: NSImage?, fallbackHex: String, height: CGFloat) -> some View {
-        if let img = image {
-            Image(nsImage: img)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(height: height)
-                .clipped()
-        } else {
-            Color(hexString: fallbackHex)
-                .frame(height: height)
-                .overlay(ProgressView().controlSize(.mini).scaleEffect(0.65))
-        }
-    }
-
-    @ViewBuilder
     private func thumbView(for p: PhotoAssetModel) -> some View {
-        if let url = vm.thumbnail320URL(for: p.id), let img = NSImage(contentsOf: url) {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-        } else {
-            Color(hexString: p.dominantHex)
-        }
+        AsyncThumbImage(url: vm.thumbnail320URL(for: p.id), fallbackHex: p.dominantHex)
     }
 
     private func hexBinding(_ section: String, _ key: String, default fallback: String) -> Binding<Color> {
