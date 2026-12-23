@@ -70,6 +70,7 @@ enum LiveVideoRenderer {
             chromatic: manifest.scene.chromatic,
             postcard: manifest.scene.postcard,
             gallery: manifest.scene.gallery,
+            calendar: manifest.scene.calendar,
             tone: manifest.scene.tone,
             stamp: manifest.scene.stamp,
             totalPhotosCount: manifest.scene.totalPhotosCount,

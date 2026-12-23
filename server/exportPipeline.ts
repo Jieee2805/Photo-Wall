@@ -1,6 +1,7 @@
 import './cityDetail';
 import {videoDimensions} from '../shared/exportSizes';
 import { decorationArt, galleryArt, imprint, postcardFrame, mountArt } from '../shared/printArt';
+import { stickerArt } from '../shared/stickerArt';
 import { planGrades } from '../shared/colorGrading';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -121,6 +122,7 @@ function buildSceneManifest(
     chromatic: null,
     postcard: doc.postcard,
     gallery: doc.gallery,
+    calendar: doc.calendar,
     tone: { ...doc.tone, hdrEnabled: useHDR },
     stamp: doc.stamp,
     totalPhotosCount: photos.length,
@@ -168,25 +170,57 @@ function buildSceneManifest(
       chapterLabel: item.chapterLabel ?? null,
       placardText: item.placardText ?? null,
     })),
-    decorations: decorations.map((d) => ({
-      kind: d.kind,
-      art: decorationArt(doc,d,visiblePhotos),
-      x: d.x,
-      y: d.y,
-      width: d.width,
-      height: d.height,
-      label: d.label ?? null,
-      sublabel: d.sublabel ?? null,
-      color: d.color ?? null,
-      rotation:d.rotation,
-      orientation: d.orientation ?? null,
-      sprocketSide: d.sprocketSide ?? null,
-      stripIndex: d.stripIndex ?? null,
-      frameCount: d.frameCount ?? null,
-      sag: d.sag ?? null,
-      filmStyle: d.filmStyle ?? null,
-      framePositions: d.framePositions ?? null,
-    })),
+    decorations: [
+      ...decorations.map((d) => ({
+        kind: d.kind,
+        art: decorationArt(doc,d,visiblePhotos),
+        x: d.x,
+        y: d.y,
+        width: d.width,
+        height: d.height,
+        label: d.label ?? null,
+        sublabel: d.sublabel ?? null,
+        color: d.color ?? null,
+        rotation:d.rotation,
+        orientation: d.orientation ?? null,
+        sprocketSide: d.sprocketSide ?? null,
+        stripIndex: d.stripIndex ?? null,
+        frameCount: d.frameCount ?? null,
+        sag: d.sag ?? null,
+        filmStyle: d.filmStyle ?? null,
+        framePositions: d.framePositions ?? null,
+        leadWidth: d.leadWidth ?? null,
+        tailWidth: d.tailWidth ?? null,
+        rollCapStart: d.rollCapStart ?? null,
+        rollCapEnd: d.rollCapEnd ?? null,
+      })),
+      ...(doc.stickers ?? [])
+        .slice()
+        .sort((a, b) => a.zIndex - b.zIndex)
+        .map((st) => ({
+          kind: 'sticker',
+          art: stickerArt(st),
+          x: st.x - st.width / 2,
+          y: st.y - st.height / 2,
+          width: st.width,
+          height: st.height,
+          label: st.kind,
+          sublabel: st.variant,
+          color: st.paperColor || null,
+          rotation: st.rotation,
+          orientation: null,
+          sprocketSide: null,
+          stripIndex: null,
+          frameCount: null,
+          sag: null,
+          filmStyle: null,
+          framePositions: null,
+          leadWidth: null,
+          tailWidth: null,
+          rollCapStart: null,
+          rollCapEnd: null,
+        })),
+    ],
   };
 }
 

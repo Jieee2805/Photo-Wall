@@ -37,6 +37,7 @@ import { FamilyMenu, SectionTitle, SliderRow, ToggleRow } from './inspector/insp
 import { ArrangementPicker } from './inspector/ArrangementPicker';
 import { CuratedPresetsBar } from './inspector/CuratedPresetsBar';
 import { AtlasPanel } from './inspector/AtlasPanel';
+import { StickerPanel } from './inspector/StickerPanel';
 
 function formatMB(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
@@ -1473,17 +1474,38 @@ export const RightInspector: React.FC = () => {
                 {doc.film.style !== 'slideMount' && (
                   <>
                     <SectionTitle title="暗盒与片头" />
-                    <div className="material-nav">
-                      {(['none', 'honey', 'fern', 'carbon'] as const).map((cartridge, i) => (
+                    <div className="material-nav" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                      {(['none', 'honey', 'fern', 'carbon', 'cinestill'] as const).map((cartridge, i) => (
                         <button
                           key={cartridge}
                           aria-pressed={(doc.film.cartridge ?? 'none') === cartridge}
                           onClick={() => setDoc((p) => ({ ...p, film: { ...p.film, cartridge } }))}
                         >
-                          {['无暗盒', '蜂蜜黄', '松绿', '炭黑'][i]}
+                          {['无', '蜂蜜黄', '松绿', '炭黑', '800T'][i]}
                         </button>
                       ))}
                     </div>
+                    <ToggleRow
+                      label="整幅单卷胶卷"
+                      checked={!!doc.film.singleRoll}
+                      note="将整张画布视作一卷连续 35mm 胶卷，首条出片头、末条接立体暗盒"
+                      onChange={(singleRoll) => setDoc((p) => ({ ...p, film: { ...p.film, singleRoll } }))}
+                    />
+                    {doc.film.singleRoll && (doc.film.cartridge ?? 'none') !== 'none' && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {([['end', '尾端立体暗盒'], ['start', '首端立体暗盒']] as const).map(([placement, label]) => (
+                          <button
+                            key={placement}
+                            type="button"
+                            aria-pressed={(doc.film.canisterPlacement ?? 'end') === placement}
+                            onClick={() => updateFilm({ canisterPlacement: placement })}
+                            className={`y-chip h-[27px] rounded-md text-[10.5px] cursor-pointer border ${(doc.film.canisterPlacement ?? 'end') === placement ? 'y-chip-selected' : 'bg-[var(--paper-subtle)] border-[var(--hairline)]'}`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <ToggleRow
                       label="保留片头"
                       checked={!!doc.film.leader}
@@ -1685,7 +1707,80 @@ export const RightInspector: React.FC = () => {
               </>
             )}
 
+            {doc.styleId === 'calendar' && (
+              <>
+                <SectionTitle title="十二ヶ月暦 · 编年历设置" />
+                <div className="y-card space-y-2">
+                  <input
+                    className="print-field"
+                    aria-label="年历主标题"
+                    placeholder="2026 · 十二ヶ月暦"
+                    value={doc.calendar.yearTitle}
+                    onChange={(e) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, yearTitle: e.target.value } }), false)}
+                  />
+                  <input
+                    className="print-field"
+                    aria-label="英文副标题"
+                    placeholder="ANNUAL CHRONICLE"
+                    value={doc.calendar.subtitle}
+                    onChange={(e) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, subtitle: e.target.value } }), false)}
+                  />
+                  <FamilyMenu
+                    value={doc.calendar.fontFamily}
+                    choose={(fontFamily) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, fontFamily } }))}
+                  />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([['none', '无边框'], ['hairline', '极细眉线'], ['card', '和纸卡片']] as const).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={doc.calendar.cardBorder === id}
+                        onClick={() => setDoc((p) => ({ ...p, calendar: { ...p.calendar, cardBorder: id } }))}
+                        className={`y-chip h-[28px] rounded-md text-[10.5px] cursor-pointer border ${doc.calendar.cardBorder === id ? 'y-chip-selected' : 'bg-[var(--paper-subtle)] border-[var(--hairline)]'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <ToggleRow
+                    label="显示顶部年历标题"
+                    checked={doc.calendar.showYearHeader}
+                    onChange={(showYearHeader) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, showYearHeader } }))}
+                  />
+                  <ToggleRow
+                    label="保留无照片月份（留白）"
+                    checked={doc.calendar.showEmptyMonths}
+                    onChange={(showEmptyMonths) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, showEmptyMonths } }))}
+                  />
+                  <ToggleRow
+                    label="显示和历月名（睦月…師走）"
+                    checked={doc.calendar.showJapaneseMonths}
+                    onChange={(showJapaneseMonths) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, showJapaneseMonths } }))}
+                  />
+                  <ToggleRow
+                    label="显示当月照片张数"
+                    checked={doc.calendar.showMonthCounts}
+                    onChange={(showMonthCounts) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, showMonthCounts } }))}
+                  />
+                  <label className="print-color">
+                    纸张底色
+                    <input type="color" value={doc.calendar.bgColor} onChange={(e) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, bgColor: e.target.value } }), false)} />
+                  </label>
+                  <label className="print-color">
+                    主题印色
+                    <input type="color" value={doc.calendar.accentColor} onChange={(e) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, accentColor: e.target.value } }), false)} />
+                  </label>
+                  <SliderRow label="月份格间距" value={doc.calendar.cellGap} min={8} max={64} step={2} display={`${doc.calendar.cellGap}px`} onChange={(cellGap) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, cellGap } }), false)} />
+                  <SliderRow label="格内图间距" value={doc.calendar.gap} min={0} max={24} step={1} display={`${doc.calendar.gap}px`} onChange={(gap) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, gap } }), false)} />
+                  <SliderRow label="页边留白" value={doc.calendar.margin} min={20} max={140} step={4} display={`${doc.calendar.margin}px`} onChange={(margin) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, margin } }), false)} />
+                </div>
+              </>
+            )}
+
             {doc.styleId !== 'photowall' && doc.styleId !== 'gallery' && <AtlasPanel photos={subjects} />}
+
+            {/* Universal Freeform Stickers / Tickets / Stamps / Multi-line Text Blocks */}
+            <StickerPanel />
 
             {/* Global Master Canvas Outer Frame (belongs in 装裱!) */}
             <details className="inspector-accordion mt-2" open={doc.canvasFrame.style !== 'none'}>

@@ -132,6 +132,10 @@ struct RenderDecoration: Codable {
     let sag: Double?
     let filmStyle: String?
     let framePositions: [RenderFilmFramePos]?
+    let leadWidth: Double?
+    let tailWidth: Double?
+    let rollCapStart: String?
+    let rollCapEnd: String?
 }
 
 struct RenderCanvasFrameConfig: Codable {
@@ -216,6 +220,12 @@ struct RenderFilmConfig: Codable {
     let filmLabel: String
     let rowsPerSheet: Int
     let heroGreasePencil: Bool
+    let cartridge: String?
+    let leader: Bool?
+    let singleRoll: Bool?
+    let canisterPlacement: String?
+    let edgeInk: String?
+    let perforationScale: Double?
 }
 
 struct RenderZineConfig: Codable {
@@ -269,6 +279,11 @@ struct RenderPostcardConfig: Codable {
     let rotationJitter: Double
     let paperTint: String
     let shadowElevation: Double
+}
+
+struct RenderCalendarConfig: Codable {
+    let bgColor: String
+    let accentColor: String?
 }
 
 struct RenderGalleryConfig: Codable {
@@ -352,6 +367,7 @@ struct RenderSceneManifest: Codable {
     let chromatic: RenderChromaticConfig?
     let postcard: RenderPostcardConfig?
     let gallery: RenderGalleryConfig?
+    let calendar: RenderCalendarConfig?
     let tone: RenderToneConfig
     let stamp: RenderStampConfig
     let totalPhotosCount: Int

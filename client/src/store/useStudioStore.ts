@@ -8,6 +8,7 @@ import type {
   AtmosphereConfig,
   CanvasFrameConfig,
   CanvasRatioPresetId,
+  CanvasSticker,
   CollageDocument,
   CollageStyleId,
   DecorativeLine,
@@ -45,6 +46,7 @@ interface StudioState {
   decorations: DecorativeLine[];
 
   selectedPhotoId: string | null;
+  selectedStickerId: string | null;
   lightboxPhotoId: string | null;
   interactionMode: InteractionMode; // 'pan' (browse) | 'edit' (drag/swap)
   leftTab: 'styles' | 'library';
@@ -88,6 +90,12 @@ interface StudioState {
   undo: () => void;
   redo: () => void;
   selectPhoto: (id: string | null) => void;
+  selectSticker: (id: string | null) => void;
+  addSticker: (sticker: Omit<CanvasSticker, 'id' | 'zIndex'>) => string;
+  updateSticker: (id: string, patch: Partial<CanvasSticker>, pushHistory?: boolean) => void;
+  deleteSticker: (id: string) => void;
+  duplicateSticker: (id: string) => void;
+  bringStickerToFront: (id: string) => void;
   openLightbox: (id: string | null) => void;
   setInteractionMode: (mode: InteractionMode) => void;
   requestFocusPhoto: (id: string | null) => void;
@@ -150,6 +158,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   decorations: [],
 
   selectedPhotoId: null,
+  selectedStickerId: null,
   lightboxPhotoId: null,
   interactionMode: 'pan', // Default Browse/Pan so dragging never accidentally moves photos!
   leftTab: 'styles',
@@ -297,9 +306,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const { doc, past, photos } = get();
     const nextDoc = updater(doc);
     if (nextDoc === doc) return;
-    const toneOnly = nextDoc.tone !== doc.tone &&
-      (Object.keys(nextDoc) as (keyof CollageDocument)[]).every(k=>k==='tone'||nextDoc[k]===doc[k]);
-    const { placed, decorations } = toneOnly ? get() : recompute(photos, nextDoc);
+    const noLayoutChange = (Object.keys(nextDoc) as (keyof CollageDocument)[]).every(
+      (k) => k === 'tone' || k === 'stickers' || nextDoc[k] === doc[k]
+    );
+    const { placed, decorations } = noLayoutChange ? get() : recompute(photos, nextDoc);
     set({
       doc: nextDoc,
       placed,
@@ -315,7 +325,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       styleId,
       overrides: prev.styleId === styleId ? prev.overrides : retainCrops(prev),
     }));
-    set({ selectedPhotoId: null, playingLiveIds: [] });
+    set({ selectedPhotoId: null, selectedStickerId: null, playingLiveIds: [] });
   },
 
   shuffleSeed: () => {
@@ -468,6 +478,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         film: { ...prev.film, ...(patch.film ?? {}) },
         zine: { ...prev.zine, ...(patch.zine ?? {}) },
         gallery: { ...prev.gallery, ...(patch.gallery ?? {}) },
+        calendar: { ...prev.calendar, ...(patch.calendar ?? {}) },
         tone: { ...prev.tone, ...(patch.tone ?? {}) },
         slice: patch.slice
           ? { ...prev.slice, ...patch.slice }
@@ -476,7 +487,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         overrides: retainCrops(prev),
       };
     });
-    set({ selectedPhotoId: null, playingLiveIds: [] });
+    set({ selectedPhotoId: null, selectedStickerId: null, playingLiveIds: [] });
     get().showToast(`已应用策展方案：${preset.name}`);
   },
 
@@ -620,7 +631,52 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ doc: next, placed, decorations, past: [...past, doc], future: future.slice(1) });
   },
 
-  selectPhoto: (id) => set({ selectedPhotoId: id }),
+  selectPhoto: (id) => set(id ? { selectedPhotoId: id, selectedStickerId: null } : { selectedPhotoId: null }),
+  selectSticker: (id) => set(id ? { selectedStickerId: id, selectedPhotoId: null } : { selectedStickerId: null }),
+  addSticker: (sticker) => {
+    const id = `stk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    get().setDoc((prev) => {
+      const existing = prev.stickers ?? [];
+      const maxZ = existing.reduce((m, s) => Math.max(m, s.zIndex), 10);
+      const next: CanvasSticker = { ...sticker, id, zIndex: maxZ + 1 };
+      return { ...prev, stickers: [...existing, next] };
+    }, true);
+    set({ selectedStickerId: id, selectedPhotoId: null, interactionMode: 'edit' });
+    return id;
+  },
+  updateSticker: (id, patch, pushHistory = true) => {
+    get().setDoc((prev) => {
+      const existing = prev.stickers ?? [];
+      if (!existing.some((s) => s.id === id)) return prev;
+      return {
+        ...prev,
+        stickers: existing.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      };
+    }, pushHistory);
+  },
+  deleteSticker: (id) => {
+    get().setDoc((prev) => {
+      const existing = prev.stickers ?? [];
+      if (!existing.some((s) => s.id === id)) return prev;
+      return { ...prev, stickers: existing.filter((s) => s.id !== id) };
+    }, true);
+    set((s) => (s.selectedStickerId === id ? { selectedStickerId: null } : {}));
+  },
+  duplicateSticker: (id) => {
+    const cur = (get().doc.stickers ?? []).find((s) => s.id === id);
+    if (!cur) return;
+    const { id: _old, zIndex: _z, ...rest } = cur;
+    get().addSticker({
+      ...rest,
+      x: Math.min(get().doc.canvas.logicalWidth - 80, rest.x + 80),
+      y: Math.min(get().doc.canvas.logicalHeight - 80, rest.y + 80),
+    });
+  },
+  bringStickerToFront: (id) => {
+    const existing = get().doc.stickers ?? [];
+    const maxZ = existing.reduce((m, s) => Math.max(m, s.zIndex), 10);
+    get().updateSticker(id, { zIndex: maxZ + 1 }, true);
+  },
   openLightbox: (id) => set({ lightboxPhotoId: id }),
   setInteractionMode: (mode) => {
     set({ interactionMode: mode });
@@ -783,12 +839,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       zine: { ...def.zine, ...nextDoc.zine },
       postcard: { ...def.postcard, ...(raw.postcard || {}) },
       gallery: { ...def.gallery, ...(raw.gallery || {}) },
+      calendar: { ...def.calendar, ...(raw.calendar || {}) },
+      stickers: Array.isArray(raw.stickers) ? raw.stickers : [],
       tone: { ...def.tone, ...nextDoc.tone },
       stamp: { ...def.stamp, ...nextDoc.stamp },
       slice: { ...def.slice, ...nextDoc.slice },
     };
     const { placed, decorations } = recompute(photos, merged);
-    set({ doc: merged, placed, decorations, past: [], future: [], selectedPhotoId: null });
+    set({ doc: merged, placed, decorations, past: [], future: [], selectedPhotoId: null, selectedStickerId: null });
   },
 }));
 

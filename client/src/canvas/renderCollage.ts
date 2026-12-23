@@ -3,6 +3,8 @@ import { drawPin, drawClamp, drawWallFrame, ramp } from './wallMaterials';
 import { getCanvasFrameInset, getFramePaddingRatios, mulberry32 } from '@shared/layoutEngine';
 import { computeSlices } from '@shared/slicing';
 import { decorationArt, galleryArt, imprint, postcardFrame, mountArt } from '@shared/printArt';
+import { stickerArt, stickerNeedsShadow } from '@shared/stickerArt';
+import { drawFilmHardware } from './filmHardware';
 import { drawPrint } from './drawPrint';
 import type {
   CollageDocument,
@@ -585,6 +587,8 @@ export function renderUnderlayCanvas(
     fillSurface('washi', isLight ? '#F6F3EC' : '#EBE7DF', 0.28);
   } else if (doc.styleId === 'zine') {
     fillSurface('washi', doc.zine.bgColor, 0.28);
+  } else if (doc.styleId === 'calendar') {
+    fillSurface('washi', doc.calendar.bgColor, 0.24);
   } else {
     ctx.fillStyle = doc.standard.bgColor; ctx.fillRect(0, 0, W, H);
   }
@@ -603,21 +607,48 @@ export function renderUnderlayCanvas(
   const subjects = decorations.some(d=>d.kind==='atlas'||d.kind==='poster')
     ? placed.flatMap(p => !p.hidden && photoById[p.photoId] ? [photoById[p.photoId]] : []) : [];
   for (const d of decorations) {
-    if (vp && !d.rotation && d.kind !== 'spotlight' && (d.x + d.width < vp.x - padVP || d.x > vp.x + vp.w + padVP || d.y + d.height < vp.y - padVP || d.y > vp.y + vp.h + padVP)) continue;
+    const cullPad = d.kind === 'filmStrip' || d.kind === 'contactFrame' ? Math.max(padVP, Math.max(d.width, d.height) * 0.25) : padVP;
+    if (vp && !d.rotation && d.kind !== 'spotlight' && (d.x + d.width < vp.x - cullPad || d.x > vp.x + vp.w + cullPad || d.y + d.height < vp.y - cullPad || d.y > vp.y + vp.h + cullPad)) continue;
 
     if(d.kind==='ephemera')continue;
     const art = decorationArt(doc,d,subjects);
     if (art) {
       ctx.save();
-      if(d.kind==='filmStrip'||d.kind==='contactFrame') drawFastShadow(ctx,d.x,d.y,d.width,d.height,0,4,9,.23);
+      if(d.kind==='filmStrip'||d.kind==='contactFrame'){
+        const lead=d.leadWidth??0,tail=d.tailWidth??0;
+        const v=d.orientation==='vertical';
+        const sx=v?d.x:d.x+lead,sy=v?d.y+lead:d.y;
+        const sw=v?d.width:Math.max(0,d.width-lead-tail);
+        const sh=v?Math.max(0,d.height-lead-tail):d.height;
+        if(sw>0&&sh>0)drawFastShadow(ctx,sx,sy,sw,sh,0,4,9,.23);
+      }
       ctx.translate(d.x,d.y);
       if(d.rotation){
         ctx.translate(d.width/2,d.height/2);ctx.rotate(d.rotation*Math.PI/180);ctx.translate(-d.width/2,-d.height/2);
       }
       if(d.orientation==='vertical'){ctx.translate(d.width,0);ctx.rotate(Math.PI/2);}
+      if(d.kind==='atlas'){
+        // Dual-layer smooth Gaussian cast shadow (replaces old 7-step banded shadow loop)
+        ctx.save();
+        ctx.fillStyle='#FCF9F2';
+        ctx.shadowColor='rgba(28,22,16,0.22)';
+        ctx.shadowBlur=Math.max(4,24*scale);
+        ctx.shadowOffsetX=3*scale;
+        ctx.shadowOffsetY=9*scale;
+        ctx.fillRect(0,0,d.width,d.height);
+        ctx.shadowColor='rgba(28,22,16,0.16)';
+        ctx.shadowBlur=Math.max(2,6*scale);
+        ctx.shadowOffsetX=1*scale;
+        ctx.shadowOffsetY=2.5*scale;
+        ctx.fillRect(0,0,d.width,d.height);
+        ctx.restore();
+      }
       const id=d.kind==='poster'?art[0]?.photoId:undefined;
       const photo=id&&opts.drawPhotos&&photoById[id]?imagePyramid.getBestImage(id,Math.max(d.width,d.height)*scale,opts.forceOriginal):null;
       drawPrint(ctx,art,photo);
+      if((d.kind==='filmStrip'||d.kind==='contactFrame')&&(d.leadWidth||d.tailWidth)){
+        drawFilmHardware(ctx,d,doc.film,scale);
+      }
       ctx.restore();
     } else if (d.kind === 'seasonLabel') {
       const fs = Math.max(54, Math.min(d.width, d.height) * 0.14);
@@ -853,6 +884,36 @@ export function renderForegroundChromeCanvas(
     drawPrint(ctx,decorationArt(doc,d,[])!);
     ctx.restore();
   }
+
+  // Freeform Stickers, Tickets, Stamps & Multi-Line Text Blocks (universal across ALL templates!)
+  if (doc.stickers && doc.stickers.length > 0) {
+    const sortedStickers = [...doc.stickers].sort((a, b) => a.zIndex - b.zIndex);
+    for (const st of sortedStickers) {
+      if (vp) {
+        const diag = Math.hypot(st.width, st.height) * 0.65;
+        if (st.x + diag < vp.x || st.x - diag > vp.x + vp.w || st.y + diag < vp.y || st.y - diag > vp.y + vp.h) continue;
+      }
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      ctx.rotate((st.rotation * Math.PI) / 180);
+      ctx.translate(-st.width * 0.5, -st.height * 0.5);
+      if (stickerNeedsShadow(st)) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(32,24,16,0.22)';
+        ctx.shadowBlur = Math.max(3, 12 * scale);
+        ctx.shadowOffsetX = 1.5 * scale;
+        ctx.shadowOffsetY = 4.5 * scale;
+        ctx.fillStyle = st.paperColor && st.paperColor !== 'transparent' ? st.paperColor : '#FCF9F2';
+        ctx.beginPath();
+        ctx.roundRect(0, 0, st.width, st.height, Math.min(st.width, st.height) * 0.03);
+        ctx.fill();
+        ctx.restore();
+      }
+      drawPrint(ctx, stickerArt(st));
+      ctx.restore();
+    }
+  }
+
   // Master Canvas Outer Framing Border
   drawCanvasOuterFrame(ctx, doc, W, H);
 

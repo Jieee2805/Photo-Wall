@@ -5,7 +5,8 @@ export type CollageStyleId =
   | 'film'
   | 'gallery'
   | 'postcard'
-  | 'zine';
+  | 'zine'
+  | 'calendar';
 
 export type ArrangementMode =
   | 'seasonColorHybrid'
@@ -344,8 +345,10 @@ export interface AtmosphereConfig {
 }
 
 export interface FilmStyleConfig extends PosterStyle {
-  cartridge?:'none'|'honey'|'fern'|'carbon';
-  leader?:boolean;
+  cartridge?: 'none' | 'honey' | 'fern' | 'carbon' | 'cinestill';
+  leader?: boolean;
+  singleRoll?: boolean;
+  canisterPlacement?: 'end' | 'start';
   poster?:boolean;
   lastDigits?:string;
   posterTop?:string;
@@ -518,8 +521,49 @@ export interface FilmFramePos {
   num: number;
 }
 
+export interface CalendarStyleConfig {
+  yearTitle: string;
+  subtitle: string;
+  showYearHeader: boolean;
+  showEmptyMonths: boolean;
+  showJapaneseMonths: boolean;
+  showMonthCounts: boolean;
+  cardBorder: 'none' | 'hairline' | 'card';
+  bgColor: string;
+  accentColor: string;
+  fontFamily?: string;
+  cellGap: number;
+  gap: number;
+  margin: number;
+}
+
+export type StickerKind = 'text' | 'ticket' | 'stamp' | 'note' | 'tag';
+
+export interface CanvasSticker {
+  id: string;
+  kind: StickerKind;
+  variant: string;
+  x: number;          // center X in logical canvas coordinates
+  y: number;          // center Y in logical canvas coordinates
+  width: number;
+  height: number;
+  rotation: number;   // degrees
+  zIndex: number;
+  title: string;
+  subtitle?: string;
+  body?: string;
+  paperColor: string;
+  inkColor: string;
+  accentColor: string;
+  fontFamily?: string;
+  opacity?: number;
+}
+
 export interface DecorativeLine {
-  leadWidth?:number;
+  leadWidth?: number;
+  tailWidth?: number;
+  rollCapStart?: 'none' | 'leader' | 'canister' | 'both';
+  rollCapEnd?: 'none' | 'leader' | 'canister';
   posterBands?:{x:number;y:number;w:number;h:number}[];
   rotation?:number;
   kind:
@@ -529,6 +573,8 @@ export interface DecorativeLine {
     | 'masthead'
     | 'filmStrip'
     | 'contactFrame'
+    | 'calendarCell'
+    | 'sticker'
     | 'rule'
     | 'seasonLabel'
     | 'twine'
@@ -570,6 +616,8 @@ export interface CollageDocument {
   zine: ZineStyleConfig;
   postcard: PostcardStyleConfig;
   gallery: GalleryStyleConfig;
+  calendar: CalendarStyleConfig;
+  stickers?: CanvasSticker[];
   tone: ToneConfig;
   stamp: StampConfig;
   slice: SliceConfig;

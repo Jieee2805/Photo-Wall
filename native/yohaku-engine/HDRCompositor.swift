@@ -847,6 +847,17 @@ enum HDRCompositor {
                     fullHeight: fullH,
                     exportScale: s
                 )
+            case "calendar":
+                bgCG = ProceduralMaterials.renderSurfaceTile(
+                    surface: "washi",
+                    tintHex: manifest.calendar?.bgColor ?? "#F7F4EC",
+                    strength: 0.24,
+                    vignette: 0.05,
+                    tileRect: manifest.tileRect,
+                    fullWidth: fullW,
+                    fullHeight: fullH,
+                    exportScale: s
+                )
             default: // standard
                 bgCG = ProceduralMaterials.renderSurfaceTile(
                     surface: "plaster",
@@ -913,7 +924,7 @@ enum HDRCompositor {
                 }
                 ProceduralMaterials.drawDecorations(
                     ctx: dCtx,
-                    decorations: manifest.decorations.filter { $0.kind != "ephemera" && !(masked && $0.kind == "poster") },
+                    decorations: manifest.decorations.filter { $0.kind != "ephemera" && $0.kind != "sticker" && !(masked && $0.kind == "poster") },
                     styleId: manifest.styleId,
                     filmCfg: manifest.film,
                     zineCfg: manifest.zine,
@@ -1452,11 +1463,11 @@ enum HDRCompositor {
                 }
             }
 
-            // Printed seals sit on top of the mounted photos, in both luminance planes.
-            let seals = manifest.decorations.filter { $0.kind == "ephemera" }
-            if !seals.isEmpty, let ctx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+            // Printed seals & freeform stickers sit on top of the mounted photos, in both luminance planes.
+            let topDecorations = manifest.decorations.filter { $0.kind == "ephemera" || $0.kind == "sticker" }
+            if !topDecorations.isEmpty, let ctx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
                 ctx.clear(CGRect(x: 0, y: 0, width: tw, height: th))
-                ProceduralMaterials.drawDecorations(ctx: ctx, decorations: seals, styleId: manifest.styleId,
+                ProceduralMaterials.drawDecorations(ctx: ctx, decorations: topDecorations, styleId: manifest.styleId,
                     filmCfg: manifest.film, zineCfg: manifest.zine, tileRect: manifest.tileRect, exportScale: s)
                 if let cg = ctx.makeImage() { compositeBoth(CIImage(cgImage: cg)) }
             }

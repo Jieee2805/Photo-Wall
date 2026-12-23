@@ -1397,6 +1397,134 @@ function layoutGallery(
   return { placed, decorations, canvasWidth: W, canvasHeight: H };
 }
 
+const JP_MONTH_NAMES = [
+  '睦月', '如月', '弥生', '卯月', '皐月', '水無月',
+  '文月', '葉月', '長月', '神無月', '霜月', '師走',
+];
+const EN_MONTH_NAMES = [
+  'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+];
+
+/** 6. Japanese 12-Month Chronicle Calendar Grid */
+function layoutCalendar(
+  photos: PhotoAsset[],
+  doc: CollageDocument,
+  W: number,
+  H: number,
+  inset: number,
+  rng: () => number
+): LayoutResult {
+  const cfg = doc.calendar;
+  const hiddenSet = new Set(doc.hiddenIds);
+  const visible = photos.filter((p) => !hiddenSet.has(p.id) && !doc.overrides[p.id]?.hidden);
+  const ordered = orderPhotosByArrangement(visible, doc, rng, false);
+  const decorations: DecorativeLine[] = [];
+  const placed: PlacedPhoto[] = [];
+
+  const margin = inset + cfg.margin * doc.canvas.marginScale;
+  const innerW = Math.max(200, W - margin * 2);
+  let cursorY = margin;
+
+  if (cfg.showYearHeader) {
+    const headerH = Math.max(108, (H - inset * 2) * 0.082);
+    decorations.push({
+      kind: 'masthead',
+      x: margin,
+      y: cursorY,
+      width: innerW,
+      height: headerH,
+      label: cfg.yearTitle || '2026 · 十二ヶ月暦',
+      sublabel: cfg.subtitle || 'ANNUAL CHRONICLE',
+      color: cfg.accentColor,
+    });
+    cursorY += headerH + Math.max(18, cfg.cellGap * 0.9);
+  }
+
+  const availH = Math.max(200, H - cursorY - margin);
+  const buckets: PhotoAsset[][] = Array.from({ length: 12 }, () => []);
+  for (const p of ordered) {
+    const m = Math.max(1, Math.min(12, getPhotoMonth(p)));
+    buckets[m - 1].push(p);
+  }
+
+  const activeIndices = buckets
+    .map((items, idx) => ({ idx, count: items.length }))
+    .filter((b) => cfg.showEmptyMonths || b.count > 0);
+  const totalCells = activeIndices.length;
+  if (totalCells === 0) return { placed, decorations, canvasWidth: W, canvasHeight: H };
+
+  const wideRatio = innerW / Math.max(1, availH);
+  let cols = 4;
+  let rows = 3;
+  if (totalCells === 12) {
+    if (wideRatio >= 1.95) { cols = 6; rows = 2; }
+    else if (wideRatio <= 0.85) { cols = 3; rows = 4; }
+    else { cols = 4; rows = 3; }
+  } else {
+    cols = Math.max(1, Math.min(totalCells, Math.round(Math.sqrt(totalCells * wideRatio))));
+    rows = Math.max(1, Math.ceil(totalCells / cols));
+  }
+
+  const cellGap = Math.max(8, Math.min(cfg.cellGap, innerW * 0.04, availH * 0.04));
+  const cellW = (innerW - cellGap * (cols - 1)) / cols;
+  const cellH = (availH - cellGap * (rows - 1)) / rows;
+  const headH = Math.min(Math.max(46, cellH * 0.115), 86);
+  const cellPad = Math.max(8, Math.min(20, Math.min(cellW, cellH) * 0.042));
+
+  let slotIdx = 0;
+  for (let i = 0; i < totalCells; i++) {
+    const mIdx = activeIndices[i].idx;
+    const items = buckets[mIdx];
+    const r = Math.floor(slotIdx / cols);
+    const c = slotIdx % cols;
+    const cx = margin + c * (cellW + cellGap);
+    const cy = cursorY + r * (cellH + cellGap);
+
+    const monthNum = String(mIdx + 1).padStart(2, '0');
+    const jp = cfg.showJapaneseMonths ? ` · ${JP_MONTH_NAMES[mIdx]}` : '';
+
+    decorations.push({
+      kind: 'calendarCell',
+      x: cx,
+      y: cy,
+      width: cellW,
+      height: cellH,
+      label: monthNum,
+      sublabel: `${EN_MONTH_NAMES[mIdx]}${jp}`,
+      color: cfg.accentColor,
+      stripIndex: mIdx,
+      frameCount: items.length,
+    });
+
+    if (items.length > 0) {
+      const aspects = items.map((p) => getEffectiveAspect(p, doc.canvas.photoAspectMode));
+      const boxX = cx + cellPad;
+      const boxY = cy + headH + cellPad * 0.45;
+      const boxW = Math.max(20, cellW - cellPad * 2);
+      const boxH = Math.max(20, cellH - headH - cellPad * 1.45);
+      const chunk = packJustifiedRows(
+        items,
+        aspects,
+        boxX,
+        boxY,
+        boxW,
+        boxH,
+        cfg.gap,
+        placed.length,
+        10,
+        doc.arrangement,
+        doc.seed + mIdx * 31,
+        doc.canvas.photoAspectMode
+      );
+      placed.push(...chunk);
+    }
+    slotIdx++;
+  }
+
+  return { placed, decorations, canvasWidth: W, canvasHeight: H };
+}
+
 export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): LayoutResult {
   const { logicalWidth, logicalHeight } = computeCanvasLogicalSize(doc.canvas.aspectWidth, doc.canvas.aspectHeight);
   const inset = getCanvasFrameInset(logicalWidth, logicalHeight, doc.canvasFrame);
@@ -1471,7 +1599,7 @@ export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): Layo
     const h=Math.min(H*(a.size??.31),W*(wide?.45:.9)/u.w,H*(wide?.9:.45)/u.h);
     const gutter=Math.min(W,H)*.024, dw=wide?h*u.w+2*gutter:0,dh=wide?0:h*u.h+2*gutter;
     const first=a.anchor?(wide?a.anchor.x:a.anchor.y)<.5:a.position==='left';
-    result=(doc.styleId==='zine'?layoutZine:layoutPostcard)(photos,doc,logicalWidth-dw,logicalHeight-dh,inset,rng);
+    result=(doc.styleId==='zine'?layoutZine:doc.styleId==='calendar'?layoutCalendar:layoutPostcard)(photos,doc,logicalWidth-dw,logicalHeight-dh,inset,rng);
     if(first)for(const p of [...result.placed,...result.decorations]){p.x+=dw;p.y+=dh}
     const center=(size:number,span:number,pos=.5)=>inset+Math.max(span/2,Math.min(size-span/2,size*pos));
     const x=wide?(first?inset+dw/2:logicalWidth-inset-dw/2):center(W,u.w*h,a.anchor?.x);
@@ -1487,6 +1615,7 @@ export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): Layo
     case 'zine': result = layoutZine(photos, doc, logicalWidth, logicalHeight, inset, rng); break;
     case 'postcard': result = layoutPostcard(photos, doc, logicalWidth, logicalHeight, inset, rng); break;
     case 'gallery': result = layoutGallery(photos, doc, logicalWidth, logicalHeight, inset, rng); break;
+    case 'calendar': result = layoutCalendar(photos, doc, logicalWidth, logicalHeight, inset, rng); break;
     default: result = layoutPhotoWall(photos, doc, logicalWidth, logicalHeight, inset, rng); break;
   }
 
@@ -1504,21 +1633,66 @@ export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): Layo
     }
   }
 
-  if(doc.styleId==='film'&&(doc.film.leader||doc.film.cartridge&&doc.film.cartridge!=='none')){
+  if(doc.styleId==='film'&&doc.film.style!=='slideMount'&&(doc.film.leader||doc.film.cartridge&&doc.film.cartridge!=='none')){
+    const hasCan=!!(doc.film.cartridge&&doc.film.cartridge!=='none');
+    const hasLeader=!!doc.film.leader;
+    const singleRoll=!!doc.film.singleRoll;
+    const canAtStart=doc.film.canisterPlacement==='start';
+    const strips=result.decorations.filter(s=>s.framePositions?.length);
     const frames=new Map(result.placed.map(p=>[Math.round(p.x*10)+':'+Math.round(p.y*10),p]));
-    for(const strip of result.decorations){
-      if(!strip.framePositions?.length)continue;
+
+    strips.forEach((strip,sIdx)=>{
       const v=strip.orientation==='vertical',length=v?strip.height:strip.width,depth=v?strip.width:strip.height;
-      if(length<depth*1.6)continue;
-      const lead=strip.leadWidth=Math.min(length*.26,depth*((doc.film.leader?.63:0)+(doc.film.cartridge&&doc.film.cartridge!=='none'?.78:0)));
-      const scale=1-lead/length;
-      for(const f of strip.framePositions){
+      if(length<depth*1.6)return;
+
+      let lead=0,tail=0;
+      let capStart:DecorativeLine['rollCapStart']='none';
+      let capEnd:DecorativeLine['rollCapEnd']='none';
+
+      if(singleRoll){
+        const isFirst=sIdx===0;
+        const isLast=sIdx===strips.length-1;
+        const canLen=depth*.82;
+        const ldrLen=depth*.76;
+        if(strips.length===1){
+          if(canAtStart){
+            if(hasCan){lead=canLen;capStart='canister';}
+            if(hasLeader){tail=ldrLen;capEnd='leader';}
+          }else{
+            if(hasLeader){lead=ldrLen;capStart='leader';}
+            if(hasCan){tail=canLen;capEnd='canister';}
+          }
+        }else if(isFirst){
+          if(canAtStart&&hasCan){lead=canLen;capStart='canister';}
+          else if(!canAtStart&&hasLeader){lead=ldrLen;capStart='leader';}
+        }else if(isLast){
+          if(canAtStart&&hasLeader){tail=ldrLen;capEnd='leader';}
+          else if(!canAtStart&&hasCan){tail=canLen;capEnd='canister';}
+        }
+        const totalCap=lead+tail;
+        if(totalCap>length*.36){
+          const ratio=(length*.36)/totalCap;
+          lead*=ratio;tail*=ratio;
+        }
+      }else{
+        lead=Math.min(length*.26,depth*((hasLeader?.68:0)+(hasCan?.82:0)));
+        capStart=hasCan&&hasLeader?'both':hasCan?'canister':'leader';
+      }
+
+      if(lead<=0&&tail<=0)return;
+      if(lead>0)strip.leadWidth=lead;
+      if(tail>0)strip.tailWidth=tail;
+      strip.rollCapStart=capStart;
+      strip.rollCapEnd=capEnd;
+
+      const scale=(length-lead-tail)/length;
+      for(const f of strip.framePositions!){
         const p=frames.get(Math.round((f.x+f.w/2)*10)+':'+Math.round((f.y+f.h/2)*10));
         if(!p)continue;
         if(v){f.y=strip.y+lead+(f.y-strip.y)*scale;f.h*=scale;p.y=f.y+f.h/2;p.height=f.h}
         else{f.x=strip.x+lead+(f.x-strip.x)*scale;f.w*=scale;p.x=f.x+f.w/2;p.width=f.w}
       }
-    }
+    });
   }
   const original=result.placed;
   result.placed=applyOverrides(original,doc,wall).map((p,i)=>{

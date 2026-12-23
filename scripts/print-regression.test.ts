@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {generateLayout} from '../shared/layoutEngine';
 import {createDefaultDocument} from '../shared/palettes';
 import {decorationArt,filmArt,imprint,mountArt} from '../shared/printArt';
+import {stickerArt,STICKER_TEMPLATES} from '../shared/stickerArt';
 import {planGrades,gradeFilters} from '../shared/colorGrading';
 import type {PhotoAsset} from '../shared/types';
 
@@ -464,7 +465,7 @@ test('Native proofs and layout keep edits isolated to a single source',()=>{
 });
 
 test('Each template reserves an atlas and keeps each source exactly once',()=>{
-  for(const styleId of ['film','zine','standard','photowall','gallery','postcard'] as const){
+  for(const styleId of ['film','zine','standard','photowall','gallery','postcard','calendar'] as const){
     const doc=createDefaultDocument();
     doc.styleId=styleId;
     const cfg=styleId==='photowall'?doc.photowall:doc.gallery;
@@ -512,4 +513,87 @@ test('Journal spreads retain sparse chapters, and opt-in captions leave missing 
   doc.styleId='photowall';
   Object.assign(doc.photowall,{frame:'polaroid',selectedFrames:['polaroid'],printGPS:true,signature:'記憶'});
   assert.ok(generateLayout(photos.slice(0,5),doc).placed.every(p=>p.captionOverride?.includes('°')&&p.captionOverride.endsWith('記憶')));
+});
+
+test('Atlas art emits zero banded shadow rects beneath the sheet',()=>{
+  const list=[{...photos[0],gps:{lat:35.68,lng:139.7}},{...photos[1],gps:{lat:34.69,lng:135.5}}];
+  const marks=atlasArt({mode:'route',theme:'jade',base:'street'},1200,750,list);
+  const banded=marks.filter(m=>m.kind==='box'&&m.ink==='#2a2016'&&m.alpha===0.038);
+  assert.equal(banded.length,0);
+});
+
+test('Single-roll 35mm film reserves leader on first strip and canister on last strip in H and V',()=>{
+  for(const orientation of ['horizontal','vertical'] as const){
+    for(const placement of ['end','start'] as const){
+      const doc=createDefaultDocument();
+      doc.styleId='film';
+      Object.assign(doc.film,{orientation,cartridge:'honey',leader:true,singleRoll:true,canisterPlacement:placement});
+      const {placed,decorations}=generateLayout(photos.slice(0,24),doc);
+      const strips=decorations.filter(d=>d.framePositions?.length);
+      assert.ok(strips.length>=2);
+      const first=strips[0],last=strips[strips.length-1];
+      assert.equal(first.rollCapStart,placement==='end'?'leader':'canister');
+      assert.ok((first.leadWidth??0)>0);
+      assert.equal(last.rollCapEnd,placement==='end'?'canister':'leader');
+      assert.ok((last.tailWidth??0)>0);
+      for(const mid of strips.slice(1,-1)){
+        assert.equal(mid.leadWidth,undefined);
+        assert.equal(mid.tailWidth,undefined);
+      }
+      assert.equal(placed.length,24);
+      for(const s of strips){
+        for(const f of s.framePositions!){
+          const startOff=orientation==='vertical'?f.y-s.y:f.x-s.x;
+          const endOff=orientation==='vertical'?(s.y+s.height)-(f.y+f.h):(s.x+s.width)-(f.x+f.w);
+          assert.ok(startOff>=(s.leadWidth??0)-0.05);
+          assert.ok(endOff>=(s.tailWidth??0)-0.05);
+        }
+      }
+    }
+  }
+});
+
+test('Calendar chronicle packs all 324 photos with showEmptyMonths true and false',()=>{
+  const doc=createDefaultDocument();
+  doc.styleId='calendar';
+  doc.calendar.showEmptyMonths=true;
+  const full=generateLayout(photos,doc);
+  assert.equal(full.placed.length,324);
+  assert.equal(new Set(full.placed.map(p=>p.photoId)).size,324);
+  assert.equal(full.decorations.filter(d=>d.kind==='calendarCell').length,12);
+  for(const p of full.placed){
+    assert.ok(p.width>0&&p.height>0);
+    assert.ok(p.x-p.width/2>=0&&p.y-p.height/2>=0);
+    assert.ok(p.x+p.width/2<=full.canvasWidth&&p.y+p.height/2<=full.canvasHeight);
+  }
+  const sparsePhotos=photos.filter(p=>p.dateTaken?.includes(':01:')||p.dateTaken?.includes(':06:'));
+  doc.calendar.showEmptyMonths=false;
+  const compact=generateLayout(sparsePhotos,doc);
+  assert.equal(compact.placed.length,sparsePhotos.length);
+  assert.equal(compact.decorations.filter(d=>d.kind==='calendarCell').length,2);
+});
+
+test('stickerArt generates finite marks across all 5 sticker kinds and templates',()=>{
+  const kinds=['text','ticket','stamp','note','tag'] as const;
+  for(const kind of kinds){
+    const marks=stickerArt({
+      id:'t_'+kind,kind,variant:kind==='ticket'?'flight':kind==='stamp'?'hanko':kind==='note'?'grid':kind==='text'?'vertical':'pill',
+      x:2000,y:1500,width:600,height:300,rotation:0,zIndex:10,
+      title:'2026',subtitle:'SUB',body:'LINE 1\nLINE 2',
+      paperColor:'#FCF9F2',inkColor:'#2B2825',accentColor:'#4A6274',
+    });
+    assert.ok(marks.length>0);
+    for(const m of marks){
+      assert.ok([m.x,m.y,m.w,m.h].every(Number.isFinite));
+    }
+  }
+  for(const tpl of STICKER_TEMPLATES){
+    const marks=stickerArt({
+      id:tpl.id,kind:tpl.kind,variant:tpl.variant,
+      x:2000,y:1500,width:640,height:360,rotation:0,zIndex:10,
+      title:tpl.title,subtitle:tpl.subtitle,body:tpl.body,
+      paperColor:tpl.paperColor,inkColor:tpl.inkColor,accentColor:tpl.accentColor,
+    });
+    assert.ok(marks.length>0);
+  }
 });

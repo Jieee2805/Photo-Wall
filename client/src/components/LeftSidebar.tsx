@@ -8,10 +8,11 @@ import { useStudioStore } from '../store/useStudioStore';
 const StyleMiniGraphic = React.memo(function StyleMiniGraphic({ id, sources }: {
   id: CollageStyleId; sources: string[];
 }) {
-  const count = { photowall: 3, standard: 5, gallery: 2, film: 4, postcard: 2, zine: 3 }[id];
+  const count = { photowall: 3, standard: 5, gallery: 2, film: 4, postcard: 2, zine: 3, calendar: 6 }[id];
   return (
     <span className={`contact-sheet preview-${id}`} aria-hidden="true">
       {id === 'zine' && <strong>旅の手帳</strong>}
+      {id === 'calendar' && <strong>2026</strong>}
       {Array.from({length:count}, (_,i) => (
         <span key={i}>{sources.length > 0 && <img alt="" src={sources[i % sources.length]} />}</span>
       ))}

@@ -93,7 +93,6 @@ function composeAtlas(cfg:AtlasConfig,w:number,h:number,photos:PhotoAsset[],wall
   const titleY=inset+(top-inset)*.52;
   const rect={x:pad,y:top,w:mapW,h:mapH};
   const dot=(x:number,y:number,r:number,c:string,a=1)=>{if(r>0)box(x-r,y-r,r*2,r*2,c,a,r)};
-  for(let i=7;i>0;i--)box(-s*i*.0025,s*.005,w+s*i*.005,h+i*s*.003,'#291e10',.038);
   box(0,0,w,h,paper);
   if(cfg.showTitle!==false){
     type(cfg.title?.trim()||(region.length?cityName(region[0].city!,cfg):'')||'旅の足跡',safeX+(w-2*safeX)*.19,titleY,(w-2*safeX)*.36,s*.066,ink,face);

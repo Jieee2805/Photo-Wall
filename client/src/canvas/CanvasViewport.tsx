@@ -302,6 +302,7 @@ export const CanvasViewport: React.FC = () => {
   const allowTransform=isFreeformStyle(doc.styleId);
   const photoById = useStudioStore((s) => s.photoById);
   const selectedPhotoId = useStudioStore((s) => s.selectedPhotoId);
+  const selectedStickerId = useStudioStore((s) => s.selectedStickerId);
   const interactionMode = useStudioStore((s) => s.interactionMode);
   const leftOpen = useStudioStore((s) => s.leftOpen);
   const livePreviewAll = useStudioStore((s) => s.livePreviewAll);
@@ -312,6 +313,9 @@ export const CanvasViewport: React.FC = () => {
   const hdrPassthrough = useStudioStore((s) => s.hdrPassthrough);
 
   const selectPhoto = useStudioStore((s) => s.selectPhoto);
+  const selectSticker = useStudioStore((s) => s.selectSticker);
+  const updateSticker = useStudioStore((s) => s.updateSticker);
+  const deleteSticker = useStudioStore((s) => s.deleteSticker);
   const openLightbox = useStudioStore((s) => s.openLightbox);
   const setInteractionMode = useStudioStore((s) => s.setInteractionMode);
   const requestFocusPhoto = useStudioStore((s) => s.requestFocusPhoto);
@@ -343,8 +347,9 @@ export const CanvasViewport: React.FC = () => {
     angle?:number;
     pan?:{panX:number;panY:number};
     map?:HTMLCanvasElement;
-    mode: 'none' | 'pan' | 'moveMap' | 'movePhoto' | 'cropPhoto' | 'rotatePhoto' | 'scalePhoto' | 'dragRowCut' | 'dragColCut';
+    mode: 'none' | 'pan' | 'moveMap' | 'moveSticker' | 'scaleSticker' | 'rotateSticker' | 'movePhoto' | 'cropPhoto' | 'rotatePhoto' | 'scalePhoto' | 'dragRowCut' | 'dragColCut';
     photoId?: string;
+    stickerId?: string;
     cutIndex?: number;
     snapshotDoc?: ReturnType<typeof useStudioStore.getState>['doc'];
     startClientX: number;
@@ -675,6 +680,10 @@ export const CanvasViewport: React.FC = () => {
       else if (e.key === 'Escape') {
         setCleanView(false);
         selectPhoto(null);
+        selectSticker(null);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && useStudioStore.getState().selectedStickerId) {
+        e.preventDefault();
+        deleteSticker(useStudioStore.getState().selectedStickerId!);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -699,7 +708,7 @@ export const CanvasViewport: React.FC = () => {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectPhoto, setInteractionMode]);
+  }, [selectPhoto, selectSticker, deleteSticker, setInteractionMode]);
 
   // Live Photo overlay items (works at ANY zoom level — up to 16 simultaneous visible live clips)
   const liveOverlays = useMemo<LiveOverlayItem[]>(() => {
@@ -792,7 +801,15 @@ export const CanvasViewport: React.FC = () => {
       ctx.save();
       ctx.translate((map.x+map.width/2+(moving?ds.dragOffsetX:0))*zoom+panX,(map.y+map.height/2+(moving?ds.dragOffsetY:0))*zoom+panY);
       ctx.rotate(((moving?ds.angle:undefined)??map.rotation??0)*Math.PI/180);
-      if(moving&&ds.map)ctx.drawImage(ds.map,-w/2,-h/2,w,h);
+      if(moving&&ds.map){
+        ctx.save();
+        ctx.shadowColor='rgba(28,22,16,0.26)';
+        ctx.shadowBlur=18;
+        ctx.shadowOffsetX=2;
+        ctx.shadowOffsetY=7;
+        ctx.drawImage(ds.map,-w/2,-h/2,w,h);
+        ctx.restore();
+      }
       ctx.lineWidth=1.5;ctx.strokeStyle='#405b70';ctx.fillStyle='#fffdf6';
       ctx.strokeRect(-w/2,-h/2,w,h);
       ctx.beginPath();ctx.moveTo(0,-h/2);ctx.lineTo(0,-h/2-26);ctx.stroke();
@@ -800,7 +817,30 @@ export const CanvasViewport: React.FC = () => {
       ctx.fillRect(w/2-5,h/2-5,10,10);ctx.strokeRect(w/2-5,h/2-5,10,10);
       ctx.restore();
     }
-  }, [allowTransform, decorations,mapSelected,interactionMode,cleanView, doc, placed, photoById, selectedPhotoId, playingLiveSet, size, dpr]);
+    if (selectedStickerId && interactionMode === 'edit') {
+      const stk = (doc.stickers ?? []).find((s) => s.id === selectedStickerId);
+      if (stk) {
+        const { panX, panY, zoom } = viewRef.current;
+        const w = stk.width * zoom;
+        const h = stk.height * zoom;
+        ctx.save();
+        ctx.translate(stk.x * zoom + panX, stk.y * zoom + panY);
+        ctx.rotate((stk.rotation * Math.PI) / 180);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#B86B4B';
+        ctx.fillStyle = '#FCFBF8';
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(-w / 2, -h / 2, w, h);
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(0, -h / 2); ctx.lineTo(0, -h / 2 - 26); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, -h / 2 - 26, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        for (const [cx, cy] of [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]) {
+          ctx.beginPath(); ctx.arc(cx, cy, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+  }, [allowTransform, decorations,mapSelected,interactionMode,cleanView, doc, placed, photoById, selectedPhotoId, selectedStickerId, playingLiveSet, size, dpr]);
 
   useEffect(() => {
     paintOverlay();
@@ -907,6 +947,45 @@ export const CanvasViewport: React.FC = () => {
         moved: false,
       };
       return;
+    }
+
+    // Check freeform sticker handles & hit-testing first (topmost zIndex)
+    const stickers = doc.stickers ?? [];
+    if (stickers.length > 0 && !spaceDown && e.button === 0) {
+      if (selectedStickerId) {
+        const selS = stickers.find((s) => s.id === selectedStickerId);
+        if (selS) {
+          const dx = wx - selS.x; const dy = wy - selS.y;
+          const rad = (-selS.rotation * Math.PI) / 180;
+          const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+          const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+          const hitR = 14 / cur.zoom;
+          if (Math.hypot(lx, ly - (-selS.height * 0.5 - 26 / cur.zoom)) < hitR) {
+            dragState.current = { ...dragState.current, mode: 'rotateSticker', stickerId: selS.id, snapshotDoc: useStudioStore.getState().doc, origX: selS.x, origY: selS.y, origW: selS.width, origH: selS.height, origRot: selS.rotation, startClientX: e.clientX, startClientY: e.clientY, moved: false };
+            return;
+          }
+          const corners = [[-selS.width * 0.5, -selS.height * 0.5], [selS.width * 0.5, -selS.height * 0.5], [selS.width * 0.5, selS.height * 0.5], [-selS.width * 0.5, selS.height * 0.5]];
+          if (corners.some(([cx, cy]) => Math.hypot(lx - cx, ly - cy) < hitR)) {
+            dragState.current = { ...dragState.current, mode: 'scaleSticker', stickerId: selS.id, snapshotDoc: useStudioStore.getState().doc, origX: selS.x, origY: selS.y, origW: selS.width, origH: selS.height, origRot: selS.rotation, startWorldX: wx, startWorldY: wy, startClientX: e.clientX, startClientY: e.clientY, moved: false };
+            return;
+          }
+        }
+      }
+      const hitS = [...stickers]
+        .sort((a, b) => b.zIndex - a.zIndex)
+        .find((s) => {
+          const dx = wx - s.x; const dy = wy - s.y;
+          const rad = (-s.rotation * Math.PI) / 180;
+          const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+          const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+          return Math.abs(lx) <= s.width * 0.5 && Math.abs(ly) <= s.height * 0.5;
+        });
+      if (hitS) {
+        selectSticker(hitS.id);
+        setMapSelected(false);
+        dragState.current = { ...dragState.current, mode: 'moveSticker', stickerId: hitS.id, snapshotDoc: useStudioStore.getState().doc, origX: hitS.x, origY: hitS.y, origW: hitS.width, origH: hitS.height, origRot: hitS.rotation, startWorldX: wx, startWorldY: wy, startClientX: e.clientX, startClientY: e.clientY, moved: false };
+        return;
+      }
     }
 
     const freeform = allowTransform;
@@ -1017,6 +1096,24 @@ export const CanvasViewport: React.FC = () => {
     }
 
     const { wx, wy } = screenToWorld(e.clientX, e.clientY);
+    if (ds.mode === 'moveSticker' && ds.stickerId) {
+      updateSticker(ds.stickerId, { x: ds.origX + (wx - ds.startWorldX), y: ds.origY + (wy - ds.startWorldY) }, false);
+      return;
+    }
+    if (ds.mode === 'rotateSticker' && ds.stickerId) {
+      const ang = (Math.atan2(wy - ds.origY, wx - ds.origX) * 180) / Math.PI + 90;
+      const step = e.shiftKey ? 15 : 0.5;
+      const snapped = ((Math.round(ang / step) * step + 540) % 360) - 180;
+      updateSticker(ds.stickerId, { rotation: snapped }, false);
+      return;
+    }
+    if (ds.mode === 'scaleSticker' && ds.stickerId) {
+      const d0 = Math.max(10, Math.hypot(ds.startWorldX - ds.origX, ds.startWorldY - ds.origY));
+      const d1 = Math.max(10, Math.hypot(wx - ds.origX, wy - ds.origY));
+      const factor = Math.max(0.25, Math.min(4.0, d1 / d0));
+      updateSticker(ds.stickerId, { width: Math.round(ds.origW * factor), height: Math.round(ds.origH * factor) }, false);
+      return;
+    }
     if (ds.mode === 'dragRowCut' && ds.cutIndex != null) {
       const next = [...doc.slice.rowCuts];
       next[ds.cutIndex] = Math.max(0.05, Math.min(0.95, wy / doc.canvas.logicalHeight));
@@ -1082,7 +1179,7 @@ export const CanvasViewport: React.FC = () => {
       const { wx, wy } = screenToWorld(e.clientX, e.clientY);
       const hit = hitTestPhoto(placed, wx, wy);
       selectPhoto(hit ? hit.photoId : null);
-    } else if (ds.mode === 'cropPhoto' && ds.moved && ds.snapshotDoc) {
+    } else if ((ds.mode === 'cropPhoto' || ds.mode === 'moveSticker' || ds.mode === 'scaleSticker' || ds.mode === 'rotateSticker') && ds.moved && ds.snapshotDoc) {
       useStudioStore.getState().commitHistory(ds.snapshotDoc);
       ds.snapshotDoc = undefined;
     } else if (ds.mode === 'movePhoto' && ds.photoId && ds.moved) {

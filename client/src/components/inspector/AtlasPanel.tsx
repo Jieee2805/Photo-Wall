@@ -126,7 +126,7 @@ const PlaceEditor: React.FC<{
 export const AtlasPanel: React.FC<{ photos: PhotoAsset[]; wall?: boolean }> = ({ photos, wall = false }) => {
   const key = wall ? 'photowall' : 'gallery';
   const style = useStudioStore((s) => s.doc.styleId);
-  const panel = style === 'postcard' || style === 'zine';
+  const panel = style === 'postcard' || style === 'zine' || style === 'calendar';
   const { showRoute, atlas: a = {} } = useStudioStore((s) => s.doc[key]);
   const decorations = useStudioStore((s) => s.decorations);
   const rect = decorations.find((d) => d.kind === 'atlas');
@@ -184,7 +184,8 @@ export const AtlasPanel: React.FC<{ photos: PhotoAsset[]; wall?: boolean }> = ({
               <canvas
                 ref={ref}
                 aria-label="足迹地图校样"
-                className="w-full rounded-md shadow-sm"
+                className="w-full rounded-sm"
+                style={{ boxShadow: '0 4px 16px rgba(41,30,18,0.14), 0 1px 3px rgba(41,30,18,0.10)' }}
                 title="点击取点，添加自定义地点"
                 onClick={(e) => {
                   const b = e.currentTarget.getBoundingClientRect();
