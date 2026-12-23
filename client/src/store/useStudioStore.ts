@@ -1,6 +1,6 @@
 import {hasReservedLayout} from '@shared/negativeSpace';
 import { create } from 'zustand';
-import { createDefaultDocument } from '@shared/palettes';
+import { CURATED_MOODBOARDS, createDefaultDocument } from '@shared/palettes';
 import { computeCanvasLogicalSize, generateLayout } from '@shared/layoutEngine';
 import { makeEqualCuts } from '@shared/slicing';
 import type {
@@ -52,6 +52,7 @@ interface StudioState {
   leftOpen: boolean;
   rightOpen: boolean;
   exportModalOpen: boolean;
+  momentsPreviewOpen: boolean;
   livePreviewAll: boolean;
   playingLiveIds: string[];
   focusTargetPhotoId: string | null;
@@ -72,6 +73,10 @@ interface StudioState {
   setCanvasFrame: (patch: Partial<CanvasFrameConfig>, pushHistory?: boolean) => void;
   setAtmosphere: (patch: Partial<AtmosphereConfig>) => void;
   applyPhotoWallPreset: (preset: 'scrapbook' | 'polaroidWall' | 'twineGarland') => void;
+  applyMoodboardPreset: (presetId: string) => void;
+  commitHistory: (prevSnapshot: CollageDocument) => void;
+  batchSetHero: (ids: string[], hero: boolean) => void;
+  batchSetHidden: (ids: string[], hidden: boolean) => void;
   setPreviewQuality: (q: PreviewQuality) => void;
   toggleTrueHdrPreview: () => void;
   toggleHdrPassthrough: () => void;
@@ -91,6 +96,7 @@ interface StudioState {
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   setExportModalOpen: (open: boolean) => void;
+  setMomentsPreviewOpen: (open: boolean) => void;
   toggleLivePreviewAll: () => void;
   togglePlayLivePhoto: (id: string) => void;
   showToast: (msg: string) => void;
@@ -151,6 +157,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   leftOpen: true,
   rightOpen: true,
   exportModalOpen: false,
+  momentsPreviewOpen: false,
   livePreviewAll: false,
   playingLiveIds: [],
   focusTargetPhotoId: null,
@@ -443,6 +450,67 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     );
   },
 
+  applyMoodboardPreset: (presetId) => {
+    const preset = CURATED_MOODBOARDS.find((m) => m.id === presetId);
+    if (!preset) return;
+    get().setDoc((prev) => {
+      const patch = preset.apply(prev);
+      const nextCanvas = { ...prev.canvas, ...(patch.canvas ?? {}) };
+      const { logicalWidth, logicalHeight } = computeCanvasLogicalSize(nextCanvas.aspectWidth, nextCanvas.aspectHeight);
+      return {
+        ...prev,
+        ...patch,
+        canvas: { ...nextCanvas, logicalWidth, logicalHeight },
+        canvasFrame: { ...prev.canvasFrame, ...(patch.canvasFrame ?? {}) },
+        standard: { ...prev.standard, ...(patch.standard ?? {}) },
+        photowall: { ...prev.photowall, ...(patch.photowall ?? {}) },
+        atmosphere: { ...prev.atmosphere, ...(patch.atmosphere ?? {}) },
+        film: { ...prev.film, ...(patch.film ?? {}) },
+        zine: { ...prev.zine, ...(patch.zine ?? {}) },
+        gallery: { ...prev.gallery, ...(patch.gallery ?? {}) },
+        tone: { ...prev.tone, ...(patch.tone ?? {}) },
+        slice: patch.slice
+          ? { ...prev.slice, ...patch.slice }
+          : { ...prev.slice, enabled: false, rows: 1, cols: 1, rowCuts: [], colCuts: [] },
+        reservedOrder: undefined,
+        overrides: retainCrops(prev),
+      };
+    });
+    set({ selectedPhotoId: null, playingLiveIds: [] });
+    get().showToast(`已应用策展方案：${preset.name}`);
+  },
+
+  commitHistory: (prevSnapshot) => {
+    const { doc, past } = get();
+    if (prevSnapshot === doc) return;
+    if (past[past.length - 1] === prevSnapshot) return;
+    set({ past: [...past.slice(-39), prevSnapshot], future: [] });
+  },
+
+  batchSetHero: (ids, hero) => {
+    if (!ids.length) return;
+    const setIds = new Set(ids);
+    get().setDoc((prev) => {
+      const next = hero
+        ? Array.from(new Set([...prev.heroIds, ...ids]))
+        : prev.heroIds.filter((id) => !setIds.has(id));
+      return { ...prev, heroIds: next };
+    });
+    get().showToast(hero ? `已将 ${ids.length} 张设为主角` : `已取消 ${ids.length} 张的主角标记`);
+  },
+
+  batchSetHidden: (ids, hidden) => {
+    if (!ids.length) return;
+    const setIds = new Set(ids);
+    get().setDoc((prev) => {
+      const next = hidden
+        ? Array.from(new Set([...prev.hiddenIds, ...ids]))
+        : prev.hiddenIds.filter((id) => !setIds.has(id));
+      return { ...prev, hiddenIds: next };
+    });
+    get().showToast(hidden ? `已隐藏 ${ids.length} 张照片` : `已恢复显示 ${ids.length} 张照片`);
+  },
+
   setPreviewQuality: (q) => set({ previewQuality: q }),
   toggleTrueHdrPreview: () => set((s) => ({ trueHdrPreview: !s.trueHdrPreview })),
   toggleHdrPassthrough: () => set((s) => ({ hdrPassthrough: !s.hdrPassthrough })),
@@ -564,6 +632,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleLeftPanel: () => set((s) => ({ leftOpen: !s.leftOpen })),
   toggleRightPanel: () => set((s) => ({ rightOpen: !s.rightOpen })),
   setExportModalOpen: (open) => set({ exportModalOpen: open }),
+  setMomentsPreviewOpen: (open) => set({ momentsPreviewOpen: open }),
 
   toggleLivePreviewAll: () => {
     const next = !get().livePreviewAll;
@@ -680,6 +749,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (leg.format) photowall.polaroidFormat = leg.format;
       if (typeof leg.showDateStamp === 'boolean') photowall.showDateStamp = leg.showDateStamp;
       if (typeof leg.showCameraStamp === 'boolean') photowall.showCameraStamp = leg.showCameraStamp;
+    } else if (raw.styleId === 'postcard') {
+      styleId = 'photowall';
+      photowall.mountMode = 'wall';
+      photowall.frame = 'postcard';
+      photowall.frameMix = false;
+      photowall.selectedFrames = ['postcard'];
     } else if (raw.styleId === 'chromatic') {
       styleId = 'standard';
       const leg = raw.chromatic || {};

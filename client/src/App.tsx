@@ -7,6 +7,7 @@ import { CanvasViewport } from './canvas/CanvasViewport';
 import { PhotoSelectionBar } from './components/PhotoSelectionBar';
 import { PhotoLightboxModal } from './components/PhotoLightboxModal';
 import { ExportModal } from './components/ExportModal';
+import { MomentsPreviewModal } from './components/MomentsPreviewModal';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
 import { useStudioStore } from './store/useStudioStore';
 
@@ -66,10 +67,10 @@ export const App: React.FC = () => {
             </button>
           )}
 
-          {/* Global floating toast */}
+          {/* Global floating toast — anchored above bottom HUD so it never collides with PhotoSelectionBar */}
           {toastMessage && (
             <div
-              className="y-toast pointer-events-none absolute top-14 left-1/2 z-40 px-3.5 py-1.5 rounded-full text-[11.5px] font-medium whitespace-nowrap"
+              className="y-toast pointer-events-none absolute bottom-16 left-1/2 z-40 px-3.5 py-1.5 rounded-full text-[11.5px] font-medium whitespace-nowrap"
               style={{
                 background: 'rgba(43,40,37,0.88)',
                 color: '#FAF8F3',
@@ -85,6 +86,7 @@ export const App: React.FC = () => {
       </div>
       {photoCount === 0 && <WelcomeOverlay />}
       <PhotoLightboxModal />
+      <MomentsPreviewModal />
       <ExportModal />
     </div>
   );

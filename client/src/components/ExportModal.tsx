@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Download, FolderOpen, CheckCircle2, AlertTriangle, Loader2, Sparkles, Film, Check } from 'lucide-react';
+import { X, Download, FolderOpen, CheckCircle2, AlertTriangle, Loader2, Sparkles, Film, Check, Smartphone } from 'lucide-react';
 import { computeExportDimensions } from '@shared/layoutEngine';
 import { exportSizes,type JpegMeasurement } from '@shared/exportSizes';
 import { computeSlices } from '@shared/slicing';
@@ -20,6 +20,7 @@ function formatMB(mb: number): string {
 export const ExportModal: React.FC = () => {
   const open = useStudioStore((s) => s.exportModalOpen);
   const setOpen = useStudioStore((s) => s.setExportModalOpen);
+  const setMomentsPreviewOpen = useStudioStore((s) => s.setMomentsPreviewOpen);
   const doc = useStudioStore((s) => s.doc);
   const photos = useStudioStore((s) => s.photos);
   const placed = useStudioStore((s) => s.placed);
@@ -38,16 +39,18 @@ export const ExportModal: React.FC = () => {
 
   const [jobState, setJobState] = useState<ExportProgressEvent | null>(null);
   const [isStarting, setIsStarting] = useState(false);
+  const [selectedSliceIndices, setSelectedSliceIndices] = useState<number[]>([]);
 
   const dims = useMemo(() => computeExportDimensions(doc, placed), [doc, placed]);
   const slices = useMemo(() => computeSlices(dims.canvasWidthPx, dims.canvasHeightPx, doc.slice), [dims, doc.slice]);
 
   useEffect(() => {
     if (!open) return;
+    setSelectedSliceIndices(slices.map((s) => s.index));
     if (dims.exceedsJpegLimit && staticFormats.includes('uhdr-jpeg') && !doc.slice.enabled) {
       setStaticFormats(['bigtiff', 'deepzoom']);
     }
-  }, [open]);
+  }, [open, slices.length]);
 
   const [probing,setProbing]=useState(false);
   const [probeError,setProbeError]=useState('');
@@ -112,7 +115,11 @@ export const ExportModal: React.FC = () => {
           videoMaxEdgePx,
           videoDurationSec,
           videoChoreography,
-          videoTransfer,motionSDR,playbackEV,
+          videoTransfer, motionSDR, playbackEV,
+          selectedSliceIndices:
+            doc.slice.enabled && slices.length > 1 && selectedSliceIndices.length > 0 && selectedSliceIndices.length < slices.length
+              ? selectedSliceIndices
+              : undefined,
         }),
       });
       const data = await res.json();
@@ -172,19 +179,39 @@ export const ExportModal: React.FC = () => {
     return (slices.length>1?'每片 ':'')+'约 '+formatMB(lo)+' – '+formatMB(hi);
   };
 
-  const staticOptions: Array<[StaticExportFormat, string, string, string]> = [
-    ['uhdr-jpeg', 'Ultra HDR JPEG', 'ISO Gain Map 通用高清（始终含真 HDR）', range('hdr')],
-    ['hdr-heic', 'HDR HEIC', 'Apple 原生高动态格式', range('heic')],
-    ['hdr-png16', '16-bit HDR PNG', 'PQ 广色域无损母片', `≈ ${formatMB(est.png16MB)}`],
-    ['bigtiff', 'BigTIFF 超大像素', '突破 65K · LZW 印刷级', `≈ ${formatMB(est.bigtiffMB)}`],
-    ['deepzoom', 'Deep Zoom 网页', '无限放大交互看图包', `≈ ${formatMB(est.uhdrJpegMB * 1.45)}`],
-    ['sdr-jpeg', '标准 JPEG (SDR)', '轻量兼容 · 不含 HDR Gain Map', range('sdr')],
-    ['sdr-png', '无损 PNG (SDR)', '高兼容性标准格式', `≈ ${formatMB(est.sdrPngMB)}`],
+  const staticGroups: Array<{ label: string; cols: string; items: Array<[StaticExportFormat, string, string, string]> }> = [
+    {
+      label: '高动态 HDR',
+      cols: 'grid-cols-1 sm:grid-cols-3',
+      items: [
+        ['uhdr-jpeg', 'Ultra HDR JPEG', 'ISO Gain Map 通用高清（始终含真 HDR）', range('hdr')],
+        ['hdr-heic', 'HDR HEIC', 'Apple 原生高动态（>12K 自动分块）', range('heic')],
+        ['hdr-png16', '16-bit HDR PNG', 'PQ 广色域母片（≤16K 单通道）', `≈ ${formatMB(est.png16MB)}`],
+      ],
+    },
+    {
+      label: '超大像素归档',
+      cols: 'grid-cols-2',
+      items: [
+        ['bigtiff', 'BigTIFF 超大像素', '突破 65K · LZW 印刷级', `≈ ${formatMB(est.bigtiffMB)}`],
+        ['deepzoom', 'Deep Zoom 网页', '无限放大交互看图包', `≈ ${formatMB(est.uhdrJpegMB * 1.45)}`],
+      ],
+    },
+    {
+      label: '标准兼容 SDR',
+      cols: 'grid-cols-2',
+      items: [
+        ['sdr-jpeg', '标准 JPEG (SDR)', '轻量兼容 · 不含 HDR Gain Map', range('sdr')],
+        ['sdr-png', '无损 PNG (SDR)', '高兼容性标准格式', `≈ ${formatMB(est.sdrPngMB)}`],
+      ],
+    },
   ];
 
+  const motionCoverNote = doc.tone.hdrEnabled && staticFormats.includes('uhdr-jpeg') ? '复用全尺寸静图封面' : '4K 适配封面';
+  const appleCoverNote = staticFormats.includes('hdr-heic') ? '复用全尺寸 HEIC 封面' : '4K 适配封面';
   const liveOptions: Array<[LiveExportFormat, string, string, string]> = [
-    ['motion-jpg', '小米 / 安卓动态照片 (.jpg)', '单文件保留 HDR Gain Map + MP4 实况', range('motion')],
-    ['apple-live', 'Apple 实况照片 (.heic + .mov)', '隔空投送至 iPhone/Mac 自动识别实况', range('apple')],
+    ['motion-jpg', '小米 / 安卓动态照片 (.jpg)', `${motionCoverNote} + MP4 实况`, range('motion')],
+    ['apple-live', 'Apple 实况照片 (.heic + .mov)', `${appleCoverNote} · 隔空投送自动识别`, range('apple')],
     ['video-hdr-mp4', '10-bit HDR 动态视频 (.mp4)', 'HEVC Main10 BT.2020 广色域', range('pq')],
     ['video-sdr-mp4', '高兼容动态视频 (.mp4)', 'H.264 Rec.709 朋友圈直发', range('sdrVideo')],
   ];
@@ -274,9 +301,74 @@ export const ExportModal: React.FC = () => {
                 {probing?'正在试编码…':measured?'试编码完成':'试编码 JPEG'}</button>}
           </div>
 
-          {/* Static Formats */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
+          {/* Slice Selection Grid (when slicing enabled) */}
+          {doc.slice.enabled && slices.length > 1 && (
+            <div className="p-3 rounded-xl space-y-2" style={{ background: 'var(--paper-subtle)', border: '1px solid var(--hairline)' }}>
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-medium">
+                  选择导出切片（{selectedSliceIndices.length} / {slices.length}）
+                </span>
+                <div className="flex items-center gap-2 text-[10.5px]">
+                  <button type="button" className="cursor-pointer hover:underline" style={{ color: 'var(--accent-indigo)' }} onClick={() => setSelectedSliceIndices(slices.map((s) => s.index))}>
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    className="cursor-pointer hover:underline"
+                    style={{ color: 'var(--accent-indigo)' }}
+                    onClick={() => {
+                      const mid = slices[Math.floor(slices.length / 2)];
+                      if (mid) setSelectedSliceIndices([mid.index]);
+                    }}
+                  >
+                    仅中心
+                  </button>
+                  <button
+                    type="button"
+                    className="cursor-pointer hover:underline"
+                    style={{ color: 'var(--ink-muted)' }}
+                    onClick={() => setSelectedSliceIndices(slices.map((s) => s.index).filter((i) => !selectedSliceIndices.includes(i)))}
+                  >
+                    反选
+                  </button>
+                  <button
+                    type="button"
+                    className="y-btn y-btn-subtle h-[22px] px-2 text-[10px]"
+                    onClick={() => {
+                      setOpen(false);
+                      setMomentsPreviewOpen(true);
+                    }}
+                  >
+                    <Smartphone className="w-3 h-3" />
+                    实景预览
+                  </button>
+                </div>
+              </div>
+              <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${doc.slice.cols}, minmax(0, 1fr))` }}>
+                {slices.map((s) => {
+                  const on = selectedSliceIndices.includes(s.index);
+                  return (
+                    <button
+                      key={s.index}
+                      type="button"
+                      onClick={() =>
+                        setSelectedSliceIndices((prev) =>
+                          prev.includes(s.index) ? prev.filter((x) => x !== s.index) : [...prev, s.index].sort((a, b) => a - b)
+                        )
+                      }
+                      className={`y-chip h-[28px] rounded-md text-[10.5px] tabular cursor-pointer ${on ? 'y-chip-selected border' : 'border border-[var(--hairline)] bg-[var(--paper-surface)] opacity-55'}`}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Static Formats (grouped cleanly into HDR / Gigapixel / SDR) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: 'var(--ink-primary)' }}>
                 <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-gold)' }} />
                 静态高清格式（可多选 · Metal 并行单次合成）
@@ -285,37 +377,42 @@ export const ExportModal: React.FC = () => {
                 单张均约 {dims.avgPhotoWidthPx}×{dims.avgPhotoHeightPx} px
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {staticOptions.map(([fmt, title, desc, sizeEst]) => {
-                const checked = staticFormats.includes(fmt);
-                return (
-                  <button
-                    key={fmt}
-                    onClick={() => toggleStatic(fmt)}
-                    className="y-chip relative text-left p-2.5 rounded-xl cursor-pointer"
-                    style={{
-                      background: checked ? 'var(--accent-indigo-soft)' : 'var(--paper-subtle)',
-                      border: checked ? '1.5px solid rgba(74,98,116,0.52)' : '1px solid var(--hairline)',
-                    }}
-                  >
-                    <div className="flex items-start justify-between gap-1">
-                      <div className="text-[11.5px] font-medium" style={{ color: checked ? 'var(--accent-indigo)' : 'var(--ink-primary)' }}>
-                        {title}
-                      </div>
-                      {checked && (
-                        <span className="w-4 h-4 rounded-full flex items-center justify-center shrink-0" style={{ background: 'var(--accent-indigo)', color: '#FAF8F3' }}>
-                          <Check className="w-2.5 h-2.5" />
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>{desc}</div>
-                    <div className="text-[10px] tabular font-medium mt-1.5" style={{ color: checked ? 'var(--accent-indigo)' : 'var(--ink-secondary)' }}>
-                      {sizeEst}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {staticGroups.map((grp) => (
+              <div key={grp.label} className="space-y-1.5">
+                <div className="text-[10px] tracking-[0.04em]" style={{ color: 'var(--ink-muted)' }}>{grp.label}</div>
+                <div className={`grid ${grp.cols} gap-2`}>
+                  {grp.items.map(([fmt, title, desc, sizeEst]) => {
+                    const checked = staticFormats.includes(fmt);
+                    return (
+                      <button
+                        key={fmt}
+                        onClick={() => toggleStatic(fmt)}
+                        className="y-chip relative text-left p-2.5 rounded-xl cursor-pointer"
+                        style={{
+                          background: checked ? 'var(--accent-indigo-soft)' : 'var(--paper-subtle)',
+                          border: checked ? '1.5px solid rgba(74,98,116,0.52)' : '1px solid var(--hairline)',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="text-[11.5px] font-medium" style={{ color: checked ? 'var(--accent-indigo)' : 'var(--ink-primary)' }}>
+                            {title}
+                          </div>
+                          {checked && (
+                            <span className="w-4 h-4 rounded-full flex items-center justify-center shrink-0" style={{ background: 'var(--accent-indigo)', color: '#FAF8F3' }}>
+                              <Check className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>{desc}</div>
+                        <div className="text-[10px] tabular font-medium mt-1.5" style={{ color: checked ? 'var(--accent-indigo)' : 'var(--ink-secondary)' }}>
+                          {sizeEst}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Live Formats */}
@@ -392,9 +489,9 @@ export const ExportModal: React.FC = () => {
                   </select>
                 </div>
                 <label className="col-span-full flex items-center gap-3">
-                  播放曝光
-                  <input aria-label="播放曝光" type="range" min={-1} max={1} step={.1} value={playbackEV} onChange={e=>setPlaybackEV(+e.target.value)}/>
-                  {playbackEV.toFixed(1)} EV · 仅影响视频
+                  <span className="shrink-0">播放曝光</span>
+                  <input aria-label="播放曝光" className="y-slider flex-1" type="range" min={-1} max={1} step={0.1} value={playbackEV} onChange={(e) => setPlaybackEV(+e.target.value)} />
+                  <span className="tabular shrink-0">{playbackEV.toFixed(1)} EV · 仅影响视频</span>
                 </label>
                 {liveFormats.includes('motion-jpg')&&doc.tone.hdrEnabled&&<label className="col-span-full flex gap-2 items-center">
                   <input type="checkbox" checked={motionSDR} onChange={e=>setMotionSDR(e.target.checked)}/>

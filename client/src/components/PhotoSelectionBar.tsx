@@ -6,6 +6,8 @@ import {
   Play,
   Square,
   RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
   EyeOff,
   Maximize2,
   X,
@@ -23,6 +25,7 @@ export const PhotoSelectionBar: React.FC = () => {
 
   const selectPhoto = useStudioStore((s) => s.selectPhoto);
   const openLightbox = useStudioStore((s) => s.openLightbox);
+  const setRightTab = useStudioStore((s) => s.setRightTab);
   const toggleHero = useStudioStore((s) => s.toggleHero);
   const toggleHidden = useStudioStore((s) => s.toggleHidden);
   const bringToFront = useStudioStore((s) => s.bringToFront);
@@ -77,6 +80,15 @@ export const PhotoSelectionBar: React.FC = () => {
       </button>
 
       <button
+        className="y-btn y-btn-ghost h-[26px] px-2 shrink-0 whitespace-nowrap"
+        onClick={() => setRightTab('tone')}
+        title="在右侧调色栏精修单张裁切与色调（编辑模式按住 Option 拖拽照片可直接调整取景）"
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+        <span className="text-[11px]">裁切/调色</span>
+      </button>
+
+      <button
         className={`y-btn h-[26px] px-1.5 shrink-0 whitespace-nowrap ${isHero ? 'y-btn-active' : 'y-btn-ghost'}`}
         onClick={() => toggleHero(selectedPhotoId)}
         title="设为视觉主角照片（更大尺寸/杂志大跨页）"
@@ -98,6 +110,20 @@ export const PhotoSelectionBar: React.FC = () => {
 
       {freeform && (
         <>
+          <button
+            className="y-btn y-btn-ghost w-[26px] h-[26px] p-0 shrink-0"
+            onClick={() => updatePhotoOverride(selectedPhotoId, { rotation: Math.round((item.rotation - 3) * 10) / 10 })}
+            title="逆时针旋转 3°"
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+          <button
+            className="y-btn y-btn-ghost w-[26px] h-[26px] p-0 shrink-0"
+            onClick={() => updatePhotoOverride(selectedPhotoId, { rotation: Math.round((item.rotation + 3) * 10) / 10 })}
+            title="顺时针旋转 3°"
+          >
+            <RotateCw className="w-3 h-3" />
+          </button>
           <button
             className="y-btn y-btn-ghost w-[26px] h-[26px] p-0 shrink-0"
             onClick={() => bringToFront(selectedPhotoId)}

@@ -1710,9 +1710,22 @@ enum HDRCompositor {
         }
 
         let qKey = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        let opts: [CIImageRepresentationOption: Any] = [qKey: max(0.6, min(1.0, request.quality)), .hdrImage: clampedHDR]
-        guard let data = sharedContext.jpegRepresentation(of: sdr, colorSpace: displayP3, options: opts) else {
-            throw NSError(domain: "Yohaku", code: 51, userInfo: [NSLocalizedDescriptionKey: "Failed to encode stitched Ultra HDR JPEG"])
+        let qVal = max(0.6, min(1.0, request.quality))
+        let outFmt = request.format ?? "uhdr-jpeg"
+        let data: Data
+        if outFmt == "hdr-heic" {
+            let opts: [CIImageRepresentationOption: Any] = [qKey: qVal, .hdrImage: clampedHDR]
+            if let heic = sharedContext.heifRepresentation(of: sdr, format: .RGBA8, colorSpace: displayP3, options: opts) {
+                data = heic
+            } else {
+                data = try sharedContext.heif10Representation(of: clampedHDR, colorSpace: pq2100, options: [qKey: qVal])
+            }
+        } else {
+            let opts: [CIImageRepresentationOption: Any] = [qKey: qVal, .hdrImage: clampedHDR]
+            guard let jpg = sharedContext.jpegRepresentation(of: sdr, colorSpace: displayP3, options: opts) else {
+                throw NSError(domain: "Yohaku", code: 51, userInfo: [NSLocalizedDescriptionKey: "Failed to encode stitched Ultra HDR JPEG"])
+            }
+            data = jpg
         }
         try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: outURL, options: .atomic)

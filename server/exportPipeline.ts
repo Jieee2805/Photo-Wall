@@ -248,7 +248,7 @@ async function renderGigapixelTiled(
   const cols = Math.ceil(sliceRect.width / TILE_SIZE);
   const rows = Math.ceil(sliceRect.height / TILE_SIZE);
   const totalTiles = rows * cols;
-  const needGainMap = targetFormat === 'uhdr-jpeg';
+  const needGainMap = targetFormat === 'uhdr-jpeg' || targetFormat === 'hdr-heic';
 
   const sdrTiles: Array<{ input: string; left: number; top: number }> = [];
   const gmTiles: Array<{ path: string; left: number; top: number; width: number; height: number }> = [];
@@ -333,10 +333,10 @@ async function renderGigapixelTiled(
     const stitchedSDR = path.join(tempDir, `stitched_sdr_${sliceRect.label}.jpg`);
     await baseSharp
       .jpeg({ quality: Math.round((req.jpegQuality || 0.92) * 100), mozjpeg: false })
-      .toFile(targetFormat === 'uhdr-jpeg' && needGainMap ? stitchedSDR : outputPath);
+      .toFile(needGainMap ? stitchedSDR : outputPath);
 
-    if (targetFormat === 'uhdr-jpeg' && needGainMap && gmTiles.length > 0) {
-      const reqPath = path.join(tempDir, `stitch_gm_${sliceRect.label}.json`);
+    if (needGainMap && gmTiles.length > 0) {
+      const reqPath = path.join(tempDir, `stitch_gm_${sliceRect.label}_${targetFormat}.json`);
       await fsp.writeFile(
         reqPath,
         JSON.stringify({
@@ -347,11 +347,18 @@ async function renderGigapixelTiled(
           outputPath,
           quality: req.jpegQuality || 0.92,
           headroom: req.document.tone.hdrHeadroom || 3.0,
+          format: targetFormat,
         })
       );
       await runOneShot(NATIVE_BIN, ['stitch-gainmap', reqPath]);
-    } else if (targetFormat === 'uhdr-jpeg' && needGainMap) {
-      await fsp.copyFile(stitchedSDR, outputPath);
+    } else if (needGainMap) {
+      if (targetFormat === 'hdr-heic') {
+        await baseSharp
+          .heif({ quality: Math.round((req.jpegQuality || 0.92) * 100), compression: 'hevc' })
+          .toFile(outputPath);
+      } else {
+        await fsp.copyFile(stitchedSDR, outputPath);
+      }
     }
   }
   void jobId;
@@ -493,7 +500,13 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
         const fileName = `${safeBase}${suffix}${tag}${ext}`;
         const outPath = path.join(outDir, fileName);
 
-        if (fmt === 'bigtiff' || fmt === 'deepzoom' || (isLarge && fmt !== 'hdr-heic' && fmt !== 'hdr-png16')) {
+        if (fmt === 'hdr-png16' && Math.max(slice.width, slice.height) > 16000) {
+          throw new Error(
+            `当前切片尺寸 ${slice.width.toLocaleString()}×${slice.height.toLocaleString()} px 超过 16-bit HDR PNG 单通道 Metal 纹理上限（16,000 px）。请开启九宫格切分，或改选 Ultra HDR JPEG / HDR HEIC / BigTIFF。`
+          );
+        }
+
+        if (fmt === 'bigtiff' || fmt === 'deepzoom' || (isLarge && fmt !== 'hdr-png16')) {
           tiledQueue.push({ fmt, fileName, outPath });
         } else {
           singlePassBatch.push({ fmt, fileName, outPath });

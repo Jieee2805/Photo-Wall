@@ -110,8 +110,15 @@ function drawTapeStrip(
   ctx.shadowOffsetY = px * 0.06;
   ctx.shadowBlur = px * 0.16;
   ctx.shadowColor = '#29211a29';
-  ctx.fillStyle = hexToRgba(colorHex, frosted ? 0.50 : 0.80);
-  ctx.fill();
+  if (!frosted) {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = hexToRgba(colorHex, 0.84);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+  } else {
+    ctx.fillStyle = hexToRgba(colorHex, 0.50);
+    ctx.fill();
+  }
   ctx.restore();
   ctx.strokeStyle = '#68493229'; ctx.lineWidth = height * 0.024; ctx.stroke();
   ctx.save();
@@ -264,17 +271,20 @@ function getAtmosphereMasks(doc: CollageDocument, W: number, H: number) {
     mh * (0.5 + (v-0.5)*Math.cos(theta) + (u-0.5)*Math.sin(theta)),
   ];
   const sunlight = (alpha: number) => `rgba(255,${Math.round(251-22*wr)},${Math.round(244-69*wr)},${alpha})`;
+  // Warm amber sunlight pairs with cool Japanese indigo-slate sky shadows for airy depth
+  const coolShadow = (alpha: number) =>
+    `rgba(${Math.round(39 - 8 * wr)},${Math.round(47 - 4 * wr)},${Math.round(65 + 11 * wr)},${alpha})`;
   if(atm.mode==='shoji'){
     const glow=lCtx.createRadialGradient(...project(.12,.25),0,...project(.12,.25),diag*.61);
     glow.addColorStop(0,sunlight(.19*inten));glow.addColorStop(1,sunlight(0));
     lCtx.fillStyle=glow;lCtx.fillRect(0,0,mw,mh);
     for(let i=-2;i<=6;i++){
-      sCtx.strokeStyle=`rgba(42,47,60,${inten*.18*Math.max(.1,1-Math.abs(i)*.16)})`;
+      sCtx.strokeStyle=coolShadow(inten*.18*Math.max(.1,1-Math.abs(i)*.16));
       sCtx.lineWidth=diag*(i%3===0?.018:.007);
       sCtx.beginPath();sCtx.moveTo(...project(.14+i*.19,-.3));sCtx.lineTo(...project(.38+i*.24,1.3));sCtx.stroke();
     }
   }else if (atm.mode === 'windowSun') {
-    sCtx.fillStyle = `rgba(41,51,69,${0.40 * inten})`;
+    sCtx.fillStyle = coolShadow(0.40 * inten);
     sCtx.fillRect(0, 0, mw, mh);
     const pts: Array<[number, number]> = [project(0.14,0.08),project(0.72,0.14),project(0.90,0.92),project(0.26,0.84)];
     sCtx.save();
@@ -284,7 +294,7 @@ function getAtmosphereMasks(doc: CollageDocument, W: number, H: number) {
     for (let i = 1; i < 4; i++) sCtx.lineTo(pts[i][0], pts[i][1]);
     sCtx.closePath(); sCtx.fill();
     sCtx.restore();
-    sCtx.strokeStyle = `rgba(41,51,66,${0.40 * inten})`;
+    sCtx.strokeStyle = coolShadow(0.40 * inten);
     sCtx.lineWidth = diag * 0.022;
     sCtx.beginPath();
     sCtx.moveTo((pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5);
@@ -312,7 +322,7 @@ function getAtmosphereMasks(doc: CollageDocument, W: number, H: number) {
     for (let i = 0; i < slats; i++) {
       const y = -span * 0.5 + i * pitch;
       const falloff = Math.max(0.08, 1.0 - (i / slats) * 0.88);
-      sCtx.fillStyle = `rgba(46,53,66,${0.34 * inten * falloff})`;
+      sCtx.fillStyle = coolShadow(0.34 * inten * falloff);
       sCtx.fillRect(-span * 0.6, y, span * 1.2, pitch * 0.44);
     }
     sCtx.restore();
@@ -344,7 +354,7 @@ function getAtmosphereMasks(doc: CollageDocument, W: number, H: number) {
     wg.addColorStop(1, 'rgba(255,219,173,0)');
     lCtx.fillStyle = wg; lCtx.fillRect(0, 0, mw, mh);
     const cg = sCtx.createLinearGradient(...project(0.1,0.1),...project(1,1));
-    cg.addColorStop(0.38, 'rgba(41,51,71,0)'); cg.addColorStop(1, `rgba(41,51,71,${0.28 * inten})`);
+    cg.addColorStop(0.38, coolShadow(0)); cg.addColorStop(1, coolShadow(0.28 * inten));
     sCtx.fillStyle = cg; sCtx.fillRect(0, 0, mw, mh);
   } else {
     // komorebi — real branching botanical boughs + pointed lanceolate leaves!

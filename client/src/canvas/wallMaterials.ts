@@ -162,6 +162,15 @@ export function drawWallFrame(ctx: Ctx, wall: Wall, w: number, h: number, inner:
   ctx.strokeStyle = ramp(ctx, 0, 0, w, h, ['#422d1e65','#8d77543a','#ffffffdf']);
   ctx.strokeRect(x - lip / 2, y - lip / 2, iw + lip, ih + lip);
   if (frame === 'polaroid') {
+    // Recessed instant-film emulsion window bevel
+    ctx.save();
+    ctx.lineWidth = Math.max(0.8, short * 0.006);
+    ctx.strokeStyle = 'rgba(58,46,34,0.20)';
+    ctx.beginPath(); ctx.moveTo(x, y + ih); ctx.lineTo(x, y); ctx.lineTo(x + iw, y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.74)';
+    ctx.beginPath(); ctx.moveTo(x + iw, y); ctx.lineTo(x + iw, y + ih); ctx.lineTo(x, y + ih); ctx.stroke();
+    ctx.restore();
+
     const parts = [];
     if (wall.showDateStamp && asset?.dateTaken && asset.dateTaken.length >= 10) parts.push(asset.dateTaken.slice(0,10).replace(/:/g, '.'));
     if (wall.showCameraStamp && asset?.cameraModel) parts.push(asset.cameraModel.replace(' by Leica',' · Leica').replace('FC8482','DJI Mini'));

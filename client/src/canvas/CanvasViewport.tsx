@@ -343,9 +343,10 @@ export const CanvasViewport: React.FC = () => {
     angle?:number;
     pan?:{panX:number;panY:number};
     map?:HTMLCanvasElement;
-    mode: 'none' | 'pan' | 'moveMap' | 'movePhoto' | 'rotatePhoto' | 'scalePhoto' | 'dragRowCut' | 'dragColCut';
+    mode: 'none' | 'pan' | 'moveMap' | 'movePhoto' | 'cropPhoto' | 'rotatePhoto' | 'scalePhoto' | 'dragRowCut' | 'dragColCut';
     photoId?: string;
     cutIndex?: number;
+    snapshotDoc?: ReturnType<typeof useStudioStore.getState>['doc'];
     startClientX: number;
     startClientY: number;
     startPanX: number;
@@ -357,6 +358,8 @@ export const CanvasViewport: React.FC = () => {
     origW: number;
     origH: number;
     origRot: number;
+    origCropX?: number;
+    origCropY?: number;
     dragOffsetX: number;
     dragOffsetY: number;
     swapTargetId: string | null;
@@ -501,14 +504,19 @@ export const CanvasViewport: React.FC = () => {
     const photo=m.photoId&&photoById[m.photoId];
     if(!photo||!placed.some(p=>p.photoId===photo.id&&!p.hidden))return;
     const position=((m.cropX+.5)*100)+'% '+((m.cropY+.5)*100)+'%';
-    const src='/api/photos/'+encodeURIComponent(photo.id)+'/original';
+    const src = previewQuality === 'original'
+      ? '/api/photos/'+encodeURIComponent(photo.id)+'/original'
+      : '/api/photos/'+encodeURIComponent(photo.id)+'/thumb?size=1280'+(photo.isHDR?'&hdr=1':'');
     return <div style={{position:'absolute',left:d.x*view.zoom,top:d.y*view.zoom,
       width:d.width*view.zoom,height:d.height*view.zoom,overflow:'hidden',
+      pointerEvents:'none',
       clipPath:'path(evenodd, "'+posterPath(m.contours,view.zoom)+'")'}}>
       <img src={src} alt="" draggable={false} style={{width:'100%',height:'100%',objectFit:'cover',
-        objectPosition:position,transformOrigin:position,transform:'scale('+m.zoom+')'}}/>
+        objectPosition:position,transformOrigin:position,transform:'scale('+m.zoom+')',
+        ['dynamicRangeLimit' as any]: 'no-limit',
+        filter: nativeProof ? 'none' : filterFor(photo.id)}}/>
     </div>;
-  },[doc,decorations,photoById,placed,view.zoom]);
+  },[doc,decorations,photoById,placed,view.zoom,previewQuality,nativeProof,filterFor]);
 
   const useDomHdrLayer = doc.tone.hdrEnabled && trueHdrPreview && visibleHdrCards.length <= MAX_DOM_HDR_CARDS;
   const [openWindows,setOpenWindows] = useState<ReadonlySet<string>>(()=>new Set());
@@ -637,9 +645,26 @@ export const CanvasViewport: React.FC = () => {
   }, [scheduleCacheRebuild, useDomHdrLayer]);
 
   // Keyboard shortcuts
+  const prevPassthroughRef = useRef<boolean | null>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      const isTextField =
+        (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox') ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement;
+      if (isTextField) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) useStudioStore.getState().redo();
+        else useStudioStore.getState().undo();
+        return;
+      }
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === '\\' && !e.metaKey && !e.ctrlKey && !e.repeat) {
+        prevPassthroughRef.current = useStudioStore.getState().hdrPassthrough;
+        useStudioStore.setState({ hdrPassthrough: true });
+        return;
+      }
       if (e.key.toLowerCase() === 'p' && (useStudioStore.getState().lightboxPhotoId || useStudioStore.getState().exportModalOpen)) return;
       if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey && !e.repeat) {
         selectPhoto(null);
@@ -647,23 +672,32 @@ export const CanvasViewport: React.FC = () => {
       } else if (e.code === 'Space') { e.preventDefault(); setSpaceDown(true); }
       else if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey) setInteractionMode('pan');
       else if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey) setInteractionMode('edit');
-      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) useStudioStore.getState().redo();
-        else useStudioStore.getState().undo();
-      } else if (e.key === 'Escape') {
+      else if (e.key === 'Escape') {
         setCleanView(false);
         selectPhoto(null);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpaceDown(false);
+      if (e.key === '\\' && prevPassthroughRef.current !== null) {
+        useStudioStore.setState({ hdrPassthrough: prevPassthroughRef.current });
+        prevPassthroughRef.current = null;
+      }
+    };
+    const onBlur = () => {
+      setSpaceDown(false);
+      if (prevPassthroughRef.current !== null) {
+        useStudioStore.setState({ hdrPassthrough: prevPassthroughRef.current });
+        prevPassthroughRef.current = null;
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [selectPhoto, setInteractionMode]);
 
@@ -924,6 +958,18 @@ export const CanvasViewport: React.FC = () => {
     const hit = hitTestPhoto(placed, wx, wy);
     if (hit) {
       selectPhoto(hit.photoId);
+      if (e.altKey) {
+        const curOv = doc.overrides[hit.photoId];
+        dragState.current = {
+          ...dragState.current, mode: 'cropPhoto', photoId: hit.photoId,
+          snapshotDoc: useStudioStore.getState().doc,
+          startClientX: e.clientX, startClientY: e.clientY, startWorldX: wx, startWorldY: wy,
+          origX: hit.x, origY: hit.y, origW: hit.width, origH: hit.height, origRot: hit.rotation,
+          origCropX: curOv?.cropX ?? hit.cropX ?? 0, origCropY: curOv?.cropY ?? hit.cropY ?? 0,
+          dragOffsetX: 0, dragOffsetY: 0, swapTargetId: null, moved: false,
+        };
+        return;
+      }
       dragState.current = {
         ...dragState.current, mode: 'movePhoto', photoId: hit.photoId,
         startClientX: e.clientX, startClientY: e.clientY, startWorldX: wx, startWorldY: wy,
@@ -983,6 +1029,17 @@ export const CanvasViewport: React.FC = () => {
       setDoc((p) => ({ ...p, slice: { ...p.slice, colCuts: normalizeCuts(next, p.slice.cols) } }), false);
       return;
     }
+    if (ds.mode === 'cropPhoto' && ds.photoId) {
+      const dx = wx - ds.startWorldX;
+      const dy = wy - ds.startWorldY;
+      const rad = (-ds.origRot * Math.PI) / 180;
+      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+      const nextX = Math.max(-0.5, Math.min(0.5, (ds.origCropX ?? 0) - lx / Math.max(12, ds.origW)));
+      const nextY = Math.max(-0.5, Math.min(0.5, (ds.origCropY ?? 0) - ly / Math.max(12, ds.origH)));
+      updatePhotoOverride(ds.photoId, { cropX: Math.round(nextX * 1000) / 1000, cropY: Math.round(nextY * 1000) / 1000 }, false);
+      return;
+    }
     if (ds.mode === 'movePhoto' && ds.photoId) {
       ds.dragOffsetX = wx - ds.startWorldX;
       ds.dragOffsetY = wy - ds.startWorldY;
@@ -1025,6 +1082,9 @@ export const CanvasViewport: React.FC = () => {
       const { wx, wy } = screenToWorld(e.clientX, e.clientY);
       const hit = hitTestPhoto(placed, wx, wy);
       selectPhoto(hit ? hit.photoId : null);
+    } else if (ds.mode === 'cropPhoto' && ds.moved && ds.snapshotDoc) {
+      useStudioStore.getState().commitHistory(ds.snapshotDoc);
+      ds.snapshotDoc = undefined;
     } else if (ds.mode === 'movePhoto' && ds.photoId && ds.moved) {
       if (allowTransform) {
         updatePhotoOverride(ds.photoId, { x: ds.origX + ds.dragOffsetX, y: ds.origY + ds.dragOffsetY }, true);
@@ -1211,8 +1271,8 @@ export const CanvasViewport: React.FC = () => {
         }}
       />
 
-      {/* Top-Left Live Status Pills */}
-      {!cleanView && (liveOverlays.length > 0 || (doc.tone.hdrEnabled && trueHdrPreview)) && (
+      {/* Top-Left Live Status Pills (tucked compactly when a photo is selected on narrow viewports so it never collides with PhotoSelectionBar) */}
+      {!cleanView && (liveOverlays.length > 0 || (doc.tone.hdrEnabled && trueHdrPreview)) && !(selectedPhotoId && size.w < 920) && (
         <div className={`absolute top-3 ${leftOpen ? 'left-3' : 'left-12'} z-10 flex items-center gap-1.5 pointer-events-none transition-[left] duration-150`}>
           {doc.tone.hdrEnabled && trueHdrPreview && (
             <span
@@ -1263,7 +1323,7 @@ export const CanvasViewport: React.FC = () => {
       {/* Bottom Floating HUD: Browse/Edit + Zoom + 100% + Fit + Preview Quality */}
       {placed.length > 0 && (
         <div
-          className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10 flex items-center flex-nowrap gap-1 px-2 py-1 rounded-full whitespace-nowrap max-w-[calc(100%-24px)]"
+          className={`bottom-hud ${size.w < 640 ? 'bottom-hud-compact' : ''} absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10 flex items-center flex-nowrap gap-1 px-2 py-1 rounded-full whitespace-nowrap max-w-[calc(100%-16px)] overflow-x-auto`}
           style={{
             background: 'rgba(252,251,248,0.94)',
             border: '1px solid rgba(43,40,37,0.12)',
@@ -1272,12 +1332,12 @@ export const CanvasViewport: React.FC = () => {
           }}
         >
           <button
-            className={`y-btn h-[26px] px-2.5 rounded-full text-[11px] shrink-0 ${cleanView ? 'y-btn-active' : 'y-btn-ghost'}`}
+            className={`y-btn h-[26px] ${size.w < 640 ? 'w-7 px-0' : 'px-2.5'} rounded-full text-[11px] shrink-0 ${cleanView ? 'y-btn-active' : 'y-btn-ghost'}`}
             aria-pressed={cleanView}
             onClick={() => { selectPhoto(null); setCleanView(v => !v); }}
             title="隐藏实况标记和切分参考线，单击画布返回 (P)"
           >
-            <ScanEye className="w-3.5 h-3.5" />{cleanView ? '返回工作台' : '净览'}
+            <ScanEye className="w-3.5 h-3.5" />{size.w >= 640 && (cleanView ? '返回工作台' : '净览')}
           </button>
           <span className="w-px h-3.5 bg-[rgba(43,40,37,0.12)] shrink-0 mx-0.5" />
           <button
@@ -1292,7 +1352,7 @@ export const CanvasViewport: React.FC = () => {
           >
             <Minus className="w-3 h-3" />
           </button>
-          <span className="tabular text-[11px] font-medium min-w-[40px] text-center shrink-0" style={{ color: 'var(--ink-primary)' }}>
+          <span className="tabular text-[11px] font-medium min-w-[36px] text-center shrink-0" style={{ color: 'var(--ink-primary)' }}>
             {Math.round(view.zoom * 100)}%
           </span>
           <button
@@ -1308,45 +1368,59 @@ export const CanvasViewport: React.FC = () => {
             <Plus className="w-3 h-3" />
           </button>
           <button
-            className={`y-btn px-2 h-6 rounded-full text-[11px] tabular whitespace-nowrap shrink-0 ${Math.abs(view.zoom - 1) < 0.01 ? 'y-btn-active' : 'y-btn-ghost'}`}
+            className={`y-btn ${size.w < 640 ? 'px-1.5' : 'px-2'} h-6 rounded-full text-[11px] tabular whitespace-nowrap shrink-0 ${Math.abs(view.zoom - 1) < 0.01 ? 'y-btn-active' : 'y-btn-ghost'}`}
             onClick={zoomTo100}
             title="缩放到 100% 原始画布像素并启用 Retina 全分辨率渲染"
           >
             100%
           </button>
           <button
-            className="y-btn y-btn-ghost px-2 h-6 rounded-full text-[11px] whitespace-nowrap shrink-0"
+            className={`y-btn y-btn-ghost ${size.w < 640 ? 'w-6 px-0' : 'px-2'} h-6 rounded-full text-[11px] whitespace-nowrap shrink-0`}
             onClick={() => fitToViewport()}
             title="适应画布"
           >
             <Maximize2 className="w-3 h-3 shrink-0" />
-            适应
+            {size.w >= 640 && '适应'}
           </button>
           <span className="w-px h-3.5 bg-[rgba(43,40,37,0.12)] shrink-0 mx-0.5" />
-          <div className="flex items-center p-0.5 rounded-full shrink-0" style={{ background: 'rgba(43,40,37,0.06)' }}>
-            {(
-              [
-                ['fast', '流畅'],
-                ['hd', '高清'],
-                ['original', '原图'],
-              ] as const
-            ).map(([q, label]) => (
-              <button
-                key={q}
-                onClick={() => setPreviewQuality(q)}
-                title={
-                  q === 'fast'
-                    ? '流畅预览：使用 480px HDR 缩略图'
-                    : q === 'hd'
-                    ? '高清智能：按视口自动升级 480→1280→原图'
-                    : '原图直读：强制载入完整 Ultra HDR 原图'
-                }
-                className={`px-2 h-[22px] rounded-full text-[10.5px] font-medium cursor-pointer transition-colors ${previewQuality === q ? 'bg-[#FCFBF8] shadow-sm text-[#2B2825]' : 'text-[#70685F]'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {size.w < 640 ? (
+            <select
+              aria-label="预览画质"
+              value={previewQuality}
+              onChange={(e) => setPreviewQuality(e.target.value as PreviewQuality)}
+              className="h-[22px] rounded-full px-1.5 text-[10.5px] font-medium outline-none cursor-pointer shrink-0"
+              style={{ background: 'rgba(43,40,37,0.06)', color: 'var(--ink-primary)' }}
+            >
+              <option value="fast">流畅</option>
+              <option value="hd">高清</option>
+              <option value="original">原图</option>
+            </select>
+          ) : (
+            <div className="flex items-center p-0.5 rounded-full shrink-0" style={{ background: 'rgba(43,40,37,0.06)' }}>
+              {(
+                [
+                  ['fast', '流畅'],
+                  ['hd', '高清'],
+                  ['original', '原图'],
+                ] as const
+              ).map(([q, label]) => (
+                <button
+                  key={q}
+                  onClick={() => setPreviewQuality(q)}
+                  title={
+                    q === 'fast'
+                      ? '流畅预览：使用 480px HDR 缩略图'
+                      : q === 'hd'
+                      ? '高清智能：按视口自动升级 480→1280→原图'
+                      : '原图直读：强制载入完整 Ultra HDR 原图'
+                  }
+                  className={`px-2 h-[22px] rounded-full text-[10.5px] font-medium cursor-pointer transition-colors ${previewQuality === q ? 'bg-[#FCFBF8] shadow-sm text-[#2B2825]' : 'text-[#70685F]'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

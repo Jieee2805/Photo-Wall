@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Settings2, FolderOpen,
   Undo2,
@@ -14,13 +14,19 @@ import {
   MousePointer2,
   PanelLeft,
   PanelRight,
+  Trash2,
 } from 'lucide-react';
+import { STYLE_LIST } from '@shared/palettes';
 import { useStudioStore } from '../store/useStudioStore';
 
+const STYLE_NAME_MAP: Record<string, string> = Object.fromEntries(STYLE_LIST.map((s) => [s.id, s.name]));
+
 export const TopBar: React.FC = () => {
-  const crisp=useStudioStore(s=>s.crispMotion);
-  const quality=useStudioStore(s=>s.previewQuality);
-  const settings=React.useRef<HTMLDialogElement>(null);
+  const crisp = useStudioStore((s) => s.crispMotion);
+  const quality = useStudioStore((s) => s.previewQuality);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const projectWrapRef = useRef<HTMLDivElement>(null);
+  const settingsWrapRef = useRef<HTMLDivElement>(null);
   const stats = useStudioStore((s) => s.stats);
   const doc = useStudioStore((s) => s.doc);
   const defaultFolder = useStudioStore((s) => s.defaultFolder);
@@ -91,6 +97,42 @@ export const TopBar: React.FC = () => {
   useEffect(() => {
     if (projectMenuOpen) fetchProjects();
   }, [projectMenuOpen]);
+
+  useEffect(() => {
+    if (!projectMenuOpen && !settingsOpen && !folderPopoverOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProjectMenuOpen(false);
+        setSettingsOpen(false);
+        setFolderPopoverOpen(false);
+      }
+    };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (projectMenuOpen && projectWrapRef.current && !projectWrapRef.current.contains(t)) {
+        setProjectMenuOpen(false);
+      }
+      if (settingsOpen && settingsWrapRef.current && !settingsWrapRef.current.contains(t)) {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onDown);
+    };
+  }, [projectMenuOpen, settingsOpen, folderPopoverOpen]);
+
+  const handleDeleteProject = async (fileName: string, name: string) => {
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+      if (res.ok) {
+        setProjects((prev) => prev.filter((p) => p.fileName !== fileName));
+        showToast(`已删除工程：${name}`);
+      }
+    } catch {}
+  };
 
   return (
     <header
@@ -290,17 +332,17 @@ export const TopBar: React.FC = () => {
 
       {/* Right: Save + Export + Panel Toggle */}
       <div className="flex items-center gap-1.5 relative shrink-0">
-        <div className="relative">
+        <div className="relative" ref={projectWrapRef}>
           <button
             className="y-btn y-btn-subtle h-[29px] px-2.5 whitespace-nowrap shrink-0 text-[11.5px]"
-            onClick={() => setProjectMenuOpen((v) => !v)}
+            onClick={() => { setSettingsOpen(false); setProjectMenuOpen((v) => !v); }}
           >
             <Bookmark className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">工程</span>
           </button>
           {projectMenuOpen && (
             <div
-              className="absolute right-0 mt-1.5 w-[240px] rounded-xl p-2 z-50"
+              className="popover-panel absolute right-0 top-full mt-1.5 w-[256px] rounded-xl p-2 z-50"
               style={{
                 background: 'var(--paper-surface)',
                 border: '1px solid var(--hairline-strong)',
@@ -317,39 +359,103 @@ export const TopBar: React.FC = () => {
               <div className="text-[11px] px-1 mb-1" style={{ color: 'var(--ink-muted)' }}>
                 已保存的工程 ({projects.length})
               </div>
-              <div className="max-h-[180px] overflow-y-auto space-y-1">
+              <div className="max-h-[200px] overflow-y-auto space-y-1">
                 {projects.length === 0 && (
                   <div className="text-[11px] px-1 py-2" style={{ color: 'var(--ink-faint)' }}>
                     暂无保存的工程
                   </div>
                 )}
                 {projects.map((pr) => (
-                  <button
+                  <div
                     key={pr.fileName}
-                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-[rgba(43,40,37,0.05)] transition-colors"
-                    onClick={async () => {
-                      const res = await fetch(`/api/projects/${encodeURIComponent(pr.fileName)}`);
-                      const data = await res.json();
-                      if (data.document) await loadDocumentObject(data.document);
-                      setProjectMenuOpen(false);
-                    }}
+                    className="group flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-[rgba(43,40,37,0.05)] transition-colors"
                   >
-                    <div className="text-[12px] font-medium truncate">{pr.name}</div>
-                    <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>{pr.styleId}</div>
-                  </button>
+                    <button
+                      className="flex-1 min-w-0 text-left cursor-pointer"
+                      onClick={async () => {
+                        const res = await fetch(`/api/projects/${encodeURIComponent(pr.fileName)}`);
+                        const data = await res.json();
+                        if (data.document) await loadDocumentObject(data.document);
+                        setProjectMenuOpen(false);
+                      }}
+                    >
+                      <div className="text-[12px] font-medium truncate">{pr.name}</div>
+                      <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                        {STYLE_NAME_MAP[pr.styleId] || pr.styleId}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="y-btn y-btn-ghost w-6 h-6 p-0 opacity-0 group-hover:opacity-100 shrink-0"
+                      title="删除此工程快照"
+                      onClick={() => handleDeleteProject(pr.fileName, pr.name)}
+                    >
+                      <Trash2 className="w-3 h-3" style={{ color: 'var(--accent-persimmon)' }} />
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
           )}
         </div>
 
-        <button className="y-btn h-[30px]" aria-label="预览设置" title="预览设置" onClick={()=>settings.current?.showModal()}><Settings2 size={16}/></button>
-        <dialog ref={settings} className="m-auto rounded-xl bg-[#fcfaf6] text-[#413b34] p-5 shadow-xl w-80 backdrop:bg-black/20">
-          <div className="flex justify-between items-center mb-5"><b>预览设置</b><button className="y-btn" onClick={()=>settings.current?.close()}>完成</button></div>
-          <div className="flex gap-2 mb-5">{(['fast','hd','original'] as const).map((q,i)=><button key={q} className="y-btn flex-1" style={{background:quality===q?'#dae4e7':''}} onClick={()=>useStudioStore.getState().setPreviewQuality(q)}>{['流畅','高清','原片'][i]}</button>)}</div>
-          <label className="flex gap-2 items-center"><input type="checkbox" checked={crisp} onChange={e=>{localStorage.setItem('yo-crisp',e.target.checked?'1':'0');useStudioStore.setState({crispMotion:e.target.checked})}}/>移动时保持高清背景</label>
-          <p className="text-xs mt-2 leading-5 text-stone-500">开启后平移与缩放时持续重绘细节，适合高性能设备。关闭时优先保证流畅。仅影响预览。</p>
-        </dialog>
+        <div className="relative" ref={settingsWrapRef}>
+          <button
+            className={`y-btn w-[29px] h-[29px] p-0 shrink-0 ${settingsOpen ? 'y-btn-active' : 'y-btn-ghost'}`}
+            aria-label="预览设置"
+            title="预览设置"
+            onClick={() => { setProjectMenuOpen(false); setSettingsOpen((v) => !v); }}
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+          </button>
+          {settingsOpen && (
+            <div
+              className="popover-panel absolute right-0 top-full mt-1.5 w-[264px] rounded-xl p-3.5 z-50 space-y-3"
+              style={{
+                background: 'var(--paper-surface)',
+                border: '1px solid var(--hairline-strong)',
+                boxShadow: '0 10px 32px rgba(43,40,37,0.14)',
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-medium" style={{ color: 'var(--ink-primary)' }}>预览设置</span>
+                <button className="y-btn y-btn-ghost h-[22px] px-2 text-[10.5px]" onClick={() => setSettingsOpen(false)}>
+                  完成
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg" style={{ background: 'var(--stone-surface)' }}>
+                {(['fast', 'hd', 'original'] as const).map((q, i) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className={`y-btn h-[26px] text-[11px] rounded-md ${quality === q ? 'y-btn-active' : 'y-btn-ghost'}`}
+                    style={quality === q ? { background: 'var(--paper-surface)', color: 'var(--ink-primary)', borderColor: 'var(--hairline-strong)', boxShadow: '0 1px 2px rgba(43,40,37,0.1)' } : undefined}
+                    onClick={() => useStudioStore.getState().setPreviewQuality(q)}
+                  >
+                    {['流畅', '高清', '原图'][i]}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-start gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={crisp}
+                  className="mt-0.5 accent-[#4A6274]"
+                  onChange={(e) => {
+                    localStorage.setItem('yo-crisp', e.target.checked ? '1' : '0');
+                    useStudioStore.setState({ crispMotion: e.target.checked });
+                  }}
+                />
+                <span className="text-[11.5px] leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                  移动时保持高清背景
+                  <span className="block text-[10px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                    仅影响预览，平移缩放时持续重绘细节。
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+        </div>
         <button
           className="y-btn y-btn-primary h-[30px] px-3.5 whitespace-nowrap shrink-0 text-[11.5px]"
           disabled={stats.total === 0}

@@ -200,7 +200,7 @@ export function reservePaper(doc:CollageDocument,n:number,x:number,y:number,w:nu
       const key=p.region.x+'-'+p.y;
       if(seen.has(key))continue;
       seen.add(key);
-      decorations.push({kind:'twine',x:p.region.x,y:p.y-p.height*.34,width:p.region.w,height:0,sag:0,color:'#8E785D'});
+      decorations.push({kind:'twine',x:p.region.x,y:p.y-p.height*.34,width:p.region.w,height:0,sag:Math.min(22,p.region.w*.015),color:'#8E785D'});
     }
   }
   return {slots,decorations,blocked:blocked.slice(manualBlocks),area,poster};

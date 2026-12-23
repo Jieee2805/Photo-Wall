@@ -421,4 +421,5 @@ struct StitchGainMapRequest: Codable {
     let outputPath: String
     let quality: Double
     let headroom: Double
+    let format: String?
 }

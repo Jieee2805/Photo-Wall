@@ -44,6 +44,15 @@ export async function loadProject(fileName: string): Promise<CollageDocument> {
   return JSON.parse(await fsp.readFile(full, 'utf-8')) as CollageDocument;
 }
 
+export async function deleteProject(fileName: string): Promise<void> {
+  const safe = path.basename(fileName);
+  if (!safe.endsWith('.yohaku.json')) throw new Error('无效的工程文件名');
+  const full = path.resolve(PROJECTS_DIR, safe);
+  if (path.dirname(full) !== path.resolve(PROJECTS_DIR)) throw new Error('非法路径');
+  if (!fs.existsSync(full)) throw new Error('工程文件不存在');
+  await fsp.unlink(full);
+}
+
 export function pickFolderMacOS(): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(

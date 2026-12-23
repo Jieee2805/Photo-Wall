@@ -49,6 +49,7 @@ export const PhotoLightboxModal: React.FC = () => {
   if (!asset) return null;
 
   const isHDRMode = viewMode !== 'sdr' && asset.isHDR;
+  const aspect = Math.max(0.25, Math.min(4, asset.aspect || (asset.width / Math.max(1, asset.height)) || 4 / 3));
   const imgSrc =
     viewMode === 'hdrOrig'
       ? `/api/photos/${encodeURIComponent(asset.id)}/original`
@@ -99,10 +100,11 @@ export const PhotoLightboxModal: React.FC = () => {
 
       <div
         className="y-modal-panel relative max-w-[92vw] max-h-[90vh] flex flex-col items-center gap-3"
+        style={{ width: `min(88vw, max(680px, calc(74vh * ${aspect.toFixed(4)})))` }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top bar */}
-        <div className="w-full flex items-center justify-between gap-4 text-[#F6F2EA]">
+        <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[#F6F2EA]">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[14px] font-medium truncate">{asset.fileName}</span>
             {currentIndex >= 0 && (
@@ -180,8 +182,8 @@ export const PhotoLightboxModal: React.FC = () => {
           style={{
             background: '#161513',
             boxShadow: '0 24px 72px rgba(0,0,0,0.45)',
-            maxWidth: '90vw',
-            maxHeight: '76vh',
+            width: `min(86vw, calc(74vh * ${aspect.toFixed(4)}))`,
+            height: `min(74vh, calc(86vw / ${aspect.toFixed(4)}))`,
           }}
         >
           {asset.isLive && playVideo ? (
@@ -192,17 +194,15 @@ export const PhotoLightboxModal: React.FC = () => {
               muted
               controls
               playsInline
-              style={{ maxWidth: '88vw', maxHeight: '75vh', display: 'block' }}
+              className="w-full h-full object-contain block"
             />
           ) : (
             <img
               key={imgSrc}
               src={imgSrc}
               alt={asset.fileName}
+              className="w-full h-full object-contain block"
               style={{
-                maxWidth: '88vw',
-                maxHeight: '75vh',
-                display: 'block',
                 ['dynamicRangeLimit' as any]: isHDRMode ? 'no-limit' : 'standard',
               }}
             />

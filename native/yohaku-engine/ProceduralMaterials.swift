@@ -606,6 +606,23 @@ enum ProceduralMaterials {
 
         // Polaroid chin caption (subtle date + camera)
         if frame == "polaroid" {
+            // Subtle recessed instant-film window shadow & bottom-right bevel highlight
+            ctx.saveGState()
+            let polShort = min(outerRect.width, outerRect.height)
+            let winBorder = max(0.8, polShort * 0.006)
+            ctx.setLineWidth(winBorder)
+            ctx.setStrokeColor(cgColor("#3A2E22", alpha: 0.20))
+            ctx.move(to: CGPoint(x: innerRect.minX, y: innerRect.maxY))
+            ctx.addLine(to: CGPoint(x: innerRect.minX, y: innerRect.minY))
+            ctx.addLine(to: CGPoint(x: innerRect.maxX, y: innerRect.minY))
+            ctx.strokePath()
+            ctx.setStrokeColor(cgColor("#FFFFFF", alpha: 0.72))
+            ctx.move(to: CGPoint(x: innerRect.maxX, y: innerRect.minY))
+            ctx.addLine(to: CGPoint(x: innerRect.maxX, y: innerRect.maxY))
+            ctx.addLine(to: CGPoint(x: innerRect.minX, y: innerRect.maxY))
+            ctx.strokePath()
+            ctx.restoreGState()
+
             var line = showPolaroidCaption ? (captionOverride ?? "") : ""
             if line.isEmpty, let a = asset {
                 var parts: [String] = []
@@ -1618,6 +1635,10 @@ enum ProceduralMaterials {
             c.fillPath()
         }
 
+        let coolR: CGFloat = max(0.11, 0.155 - 0.03 * wr)
+        let coolG: CGFloat = max(0.15, 0.185 - 0.015 * wr)
+        let coolB: CGFloat = min(0.32, 0.255 + 0.045 * wr)
+
         switch mode {
         case "shoji":
             if let glow=CGGradient(colorsSpace:cs,colors:[sunlight(0.19*inten),sunlight(0)] as CFArray,locations:nil){
@@ -1626,7 +1647,7 @@ enum ProceduralMaterials {
             for i in -2...6 {
                 let t=CGFloat(i)
                 let a=inten*0.18*max(0.1,1-abs(t)*0.16)
-                shCtx.setStrokeColor(CGColor(colorSpace:cs,components:[0.165,0.184,0.235,a])!)
+                shCtx.setStrokeColor(CGColor(colorSpace:cs,components:[coolR,coolG,coolB,a])!)
                 shCtx.setLineWidth(diag*(i%3==0 ? 0.018 : 0.007))
                 shCtx.move(to:project(0.14+t*0.19,-0.3))
                 shCtx.addLine(to:project(0.38+t*0.24,1.3))
@@ -1634,7 +1655,7 @@ enum ProceduralMaterials {
             }
         case "windowSun":
             // Architectural perspective casement window beam + cool room ambient shadow outside
-            shCtx.setFillColor(CGColor(colorSpace: cs, components: [0.16, 0.20, 0.27, 0.40 * inten])!)
+            shCtx.setFillColor(CGColor(colorSpace: cs, components: [coolR, coolG, coolB, 0.40 * inten])!)
             shCtx.fill(CGRect(x: 0, y: 0, width: w, height: h))
             // Perspective sunlit quad
             let pTL = project(0.14,0.08)
@@ -1650,7 +1671,7 @@ enum ProceduralMaterials {
             shCtx.fillPath()
             shCtx.restoreGState()
             // Casement mullions (2x2 cross bars)
-            shCtx.setStrokeColor(CGColor(colorSpace: cs, components: [0.16, 0.20, 0.26, 0.40 * inten])!)
+            shCtx.setStrokeColor(CGColor(colorSpace: cs, components: [coolR, coolG, coolB, 0.40 * inten])!)
             shCtx.setLineWidth(diag * 0.022)
             shCtx.beginPath()
             shCtx.move(to: CGPoint(x: (pTL.x + pTR.x) * 0.5, y: (pTL.y + pTR.y) * 0.5))
@@ -1682,7 +1703,7 @@ enum ProceduralMaterials {
             for i in 0..<slats {
                 let y = -span * 0.5 + CGFloat(i) * pitch
                 let falloff = max(0.08, 1.0 - CGFloat(i) / CGFloat(slats) * 0.88)
-                shCtx.setFillColor(CGColor(colorSpace: cs, components: [0.18, 0.21, 0.26, 0.34 * inten * falloff])!)
+                shCtx.setFillColor(CGColor(colorSpace: cs, components: [coolR, coolG, coolB, 0.34 * inten * falloff])!)
                 shCtx.fill(CGRect(x: -span * 0.6, y: y, width: span * 1.2, height: pitch * 0.44))
             }
             shCtx.restoreGState()
@@ -1741,8 +1762,8 @@ enum ProceduralMaterials {
                 liCtx.drawLinearGradient(g, start: project(0,0), end: project(1,0.88), options: [.drawsBeforeStartLocation,.drawsAfterEndLocation])
             }
             let coolG = CGGradient(colorsSpace: cs, colors: [
-                CGColor(colorSpace: cs, components: [0.16, 0.20, 0.28, 0.0])!,
-                CGColor(colorSpace: cs, components: [0.16, 0.20, 0.28, 0.28 * inten])!,
+                CGColor(colorSpace: cs, components: [coolR, coolG, min(0.34, coolB + 0.02), 0.0])!,
+                CGColor(colorSpace: cs, components: [coolR, coolG, min(0.34, coolB + 0.02), 0.28 * inten])!,
             ] as CFArray, locations: [0.38, 1])
             if let g = coolG {
                 shCtx.drawLinearGradient(g, start: project(0.1,0.1), end: project(1,1), options: [.drawsBeforeStartLocation,.drawsAfterEndLocation])

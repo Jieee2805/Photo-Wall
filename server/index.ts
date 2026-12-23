@@ -18,7 +18,7 @@ import {
   scanFolder,
 } from './photoLibrary';
 import { EXPORTS_ROOT, getJob, measureJpeg, startExportJob, subscribeJob } from './exportPipeline';
-import { listProjects, loadProject, pickFolderMacOS, revealInFinder, saveProject } from './projectStore';
+import { deleteProject, listProjects, loadProject, pickFolderMacOS, revealInFinder, saveProject } from './projectStore';
 import type { ExportJobRequest } from '../shared/types';
 
 const PORT = Number(process.env.PORT || 3721);
@@ -295,6 +295,15 @@ app.get('/api/projects/:fileName', async (req, res) => {
     res.json({ document: doc });
   } catch (err: any) {
     res.status(404).json({ error: err?.message || 'Project not found' });
+  }
+});
+
+app.delete('/api/projects/:fileName', async (req, res) => {
+  try {
+    await deleteProject(req.params.fileName);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Delete failed' });
   }
 });
 
