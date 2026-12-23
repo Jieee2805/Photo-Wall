@@ -5,3 +5,16 @@ dist/
 native/bin/
 .DS_Store
 **/.DS_Store
+
+# Xcode & SwiftPM
+.build/
+.swiftpm/
+DerivedData/
+apps/macos/build/
+**/*.xcodeproj/xcuserdata/
+**/*.xcworkspace/xcuserdata/
+**/*.xcuserstate
+*.xcarchive
+
+# Rust & Tauri (Windows M2)
+target/

@@ -1,0 +1,482 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0492A14906C06A8EC8B723E5 /* RightInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72D515E63CEEC6B6ACD3724B /* RightInspectorView.swift */; };
+		136AFFCA98B66443D69DF476 /* terrainIndex.json in Resources */ = {isa = PBXBuildFile; fileRef = 86947DBA7477EAB7DFF22DB8 /* terrainIndex.json */; };
+		18F04B5823C46EE79A45E38A /* PreviewFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = C361E2EA8605AF28DF7ADBAD /* PreviewFixtures.swift */; };
+		3395FD317631BA163CB00504 /* YohakuEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 53F55B15F1E655FB4A26A556 /* YohakuEngine */; };
+		373D3A2648EF70484735A0D9 /* YohakuDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 1190667897D9C84E94D4D19C /* YohakuDesignSystem */; };
+		44244B0797528351B02840A3 /* StudioWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5950380316428D880528FF /* StudioWorkspaceView.swift */; };
+		4FABC8EB7424B146942A91FF /* yohaku-core-logic.js in Resources */ = {isa = PBXBuildFile; fileRef = F659F9A9E960BCD1FD96BEF1 /* yohaku-core-logic.js */; };
+		52713DA375435494BD6065A4 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32262743A60A99E9FC022107 /* SettingsView.swift */; };
+		761C75A915E285BEF95E96B6 /* cityIndex.json in Resources */ = {isa = PBXBuildFile; fileRef = D1611E9EE2B16BFB028DF61A /* cityIndex.json */; };
+		8486B35581FFB1D23CFD1273 /* YohakuCoreBridge in Frameworks */ = {isa = PBXBuildFile; productRef = DA314E5292260D38A2FD16D8 /* YohakuCoreBridge */; };
+		8F16F1066446EFD41131760F /* MetalHDRCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C79701AD9ADBDBD657CF722B /* MetalHDRCanvasView.swift */; };
+		9C15A98BE40ACD083574FD91 /* LeftSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13258BA84A2E89CD0629E3A0 /* LeftSidebarView.swift */; };
+		AD954E34A5C3F37E99FB92D3 /* StudioViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0802DB402D53C3CB0A50789 /* StudioViewModel.swift */; };
+		B099DE9E57A60B1A4B87A829 /* cities.bin in Resources */ = {isa = PBXBuildFile; fileRef = 28ADB5EA30F1334EF32D4949 /* cities.bin */; };
+		D546A6BACAA97FFB6FE44F30 /* terrain.bin in Resources */ = {isa = PBXBuildFile; fileRef = D48C6F622CB64F0A61316F2A /* terrain.bin */; };
+		DD114E4ECD48CB56B506C20D /* YOHAKUApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09EE3C65D90919D7D474D25 /* YOHAKUApp.swift */; };
+		E466215AD5C26F19FBB9D925 /* ExportSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD511E76254970CC209F307 /* ExportSheetView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		13258BA84A2E89CD0629E3A0 /* LeftSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftSidebarView.swift; sourceTree = "<group>"; };
+		28ADB5EA30F1334EF32D4949 /* cities.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = cities.bin; sourceTree = "<group>"; };
+		29D87D8E75E1DF7CE8E4E134 /* apple-swift */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-swift"; path = "../../engines/apple-swift"; sourceTree = SOURCE_ROOT; };
+		32262743A60A99E9FC022107 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		3C5950380316428D880528FF /* StudioWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioWorkspaceView.swift; sourceTree = "<group>"; };
+		72D515E63CEEC6B6ACD3724B /* RightInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightInspectorView.swift; sourceTree = "<group>"; };
+		86947DBA7477EAB7DFF22DB8 /* terrainIndex.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = terrainIndex.json; sourceTree = "<group>"; };
+		B09EE3C65D90919D7D474D25 /* YOHAKUApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOHAKUApp.swift; sourceTree = "<group>"; };
+		C361E2EA8605AF28DF7ADBAD /* PreviewFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewFixtures.swift; sourceTree = "<group>"; };
+		C79701AD9ADBDBD657CF722B /* MetalHDRCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalHDRCanvasView.swift; sourceTree = "<group>"; };
+		D1611E9EE2B16BFB028DF61A /* cityIndex.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cityIndex.json; sourceTree = "<group>"; };
+		D48C6F622CB64F0A61316F2A /* terrain.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = terrain.bin; sourceTree = "<group>"; };
+		E0802DB402D53C3CB0A50789 /* StudioViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioViewModel.swift; sourceTree = "<group>"; };
+		EFD511E76254970CC209F307 /* ExportSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSheetView.swift; sourceTree = "<group>"; };
+		F659F9A9E960BCD1FD96BEF1 /* yohaku-core-logic.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "yohaku-core-logic.js"; sourceTree = "<group>"; };
+		F7B5E922E840189DE2D25EC5 /* YOHAKU.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YOHAKU.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		29A206C7AC06D4C051DBF27A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3395FD317631BA163CB00504 /* YohakuEngine in Frameworks */,
+				8486B35581FFB1D23CFD1273 /* YohakuCoreBridge in Frameworks */,
+				373D3A2648EF70484735A0D9 /* YohakuDesignSystem in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2D1C012ECD4F9802498D9C1A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F7B5E922E840189DE2D25EC5 /* YOHAKU.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		37FA52A8CFA8AB384535061D /* shared */ = {
+			isa = PBXGroup;
+			children = (
+				F659F9A9E960BCD1FD96BEF1 /* yohaku-core-logic.js */,
+			);
+			path = shared;
+			sourceTree = "<group>";
+		};
+		43E828D18BA3BDD195C825EF /* shared */ = {
+			isa = PBXGroup;
+			children = (
+				D1611E9EE2B16BFB028DF61A /* cityIndex.json */,
+				86947DBA7477EAB7DFF22DB8 /* terrainIndex.json */,
+			);
+			path = shared;
+			sourceTree = "<group>";
+		};
+		89B3DD75565A5EA1AF419AB9 /* server */ = {
+			isa = PBXGroup;
+			children = (
+				28ADB5EA30F1334EF32D4949 /* cities.bin */,
+				D48C6F622CB64F0A61316F2A /* terrain.bin */,
+			);
+			path = server;
+			sourceTree = "<group>";
+		};
+		9DA3273BDB15619F2C184880 /* dist */ = {
+			isa = PBXGroup;
+			children = (
+				37FA52A8CFA8AB384535061D /* shared */,
+			);
+			path = dist;
+			sourceTree = "<group>";
+		};
+		A5326FBF004C1B1EAB6D6DAC = {
+			isa = PBXGroup;
+			children = (
+				E9FEBDA858270AA5E5986419 /* Packages */,
+				F412E662B7AE8D26AF1765FC /* Photo Wall */,
+				CD850791017C97ACB56D2111 /* Sources */,
+				2D1C012ECD4F9802498D9C1A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CD850791017C97ACB56D2111 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				EFD511E76254970CC209F307 /* ExportSheetView.swift */,
+				13258BA84A2E89CD0629E3A0 /* LeftSidebarView.swift */,
+				C79701AD9ADBDBD657CF722B /* MetalHDRCanvasView.swift */,
+				C361E2EA8605AF28DF7ADBAD /* PreviewFixtures.swift */,
+				72D515E63CEEC6B6ACD3724B /* RightInspectorView.swift */,
+				32262743A60A99E9FC022107 /* SettingsView.swift */,
+				E0802DB402D53C3CB0A50789 /* StudioViewModel.swift */,
+				3C5950380316428D880528FF /* StudioWorkspaceView.swift */,
+				B09EE3C65D90919D7D474D25 /* YOHAKUApp.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		E9FEBDA858270AA5E5986419 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				29D87D8E75E1DF7CE8E4E134 /* apple-swift */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		F412E662B7AE8D26AF1765FC /* Photo Wall */ = {
+			isa = PBXGroup;
+			children = (
+				9DA3273BDB15619F2C184880 /* dist */,
+				89B3DD75565A5EA1AF419AB9 /* server */,
+				43E828D18BA3BDD195C825EF /* shared */,
+			);
+			name = "Photo Wall";
+			path = ../..;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		DEF178545266A5C5CCACB3C6 /* YOHAKU */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 908324794011A98A79B31C73 /* Build configuration list for PBXNativeTarget "YOHAKU" */;
+			buildPhases = (
+				04AD00E4A5610D84014476BC /* Ensure Shared Core JS Bundle */,
+				F412328CC62864A04E16F7F6 /* Sources */,
+				B110AF8D6740D5D5FE17AB50 /* Resources */,
+				29A206C7AC06D4C051DBF27A /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = YOHAKU;
+			packageProductDependencies = (
+				53F55B15F1E655FB4A26A556 /* YohakuEngine */,
+				DA314E5292260D38A2FD16D8 /* YohakuCoreBridge */,
+				1190667897D9C84E94D4D19C /* YohakuDesignSystem */,
+			);
+			productName = YOHAKU;
+			productReference = F7B5E922E840189DE2D25EC5 /* YOHAKU.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B3BA0788CB13F27CBA1D4CBB /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					DEF178545266A5C5CCACB3C6 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 0D923DF651E8E8461220EA3E /* Build configuration list for PBXProject "YOHAKU" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = A5326FBF004C1B1EAB6D6DAC;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A42ACBC6378FBFE6A99F201F /* XCLocalSwiftPackageReference "../../engines/apple-swift" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 2D1C012ECD4F9802498D9C1A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DEF178545266A5C5CCACB3C6 /* YOHAKU */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B110AF8D6740D5D5FE17AB50 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B099DE9E57A60B1A4B87A829 /* cities.bin in Resources */,
+				761C75A915E285BEF95E96B6 /* cityIndex.json in Resources */,
+				D546A6BACAA97FFB6FE44F30 /* terrain.bin in Resources */,
+				136AFFCA98B66443D69DF476 /* terrainIndex.json in Resources */,
+				4FABC8EB7424B146942A91FF /* yohaku-core-logic.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		04AD00E4A5610D84014476BC /* Ensure Shared Core JS Bundle */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Ensure Shared Core JS Bundle";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nROOT_DIR=\"$SRCROOT/../..\"\nBUNDLE=\"$ROOT_DIR/dist/shared/yohaku-core-logic.js\"\nif [ ! -f \"$BUNDLE\" ]; then\n  echo \"[YOHAKU] Building shared core JS bundle...\"\n  (cd \"$ROOT_DIR\" && npm run build:shared-core)\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F412328CC62864A04E16F7F6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E466215AD5C26F19FBB9D925 /* ExportSheetView.swift in Sources */,
+				9C15A98BE40ACD083574FD91 /* LeftSidebarView.swift in Sources */,
+				8F16F1066446EFD41131760F /* MetalHDRCanvasView.swift in Sources */,
+				18F04B5823C46EE79A45E38A /* PreviewFixtures.swift in Sources */,
+				0492A14906C06A8EC8B723E5 /* RightInspectorView.swift in Sources */,
+				52713DA375435494BD6065A4 /* SettingsView.swift in Sources */,
+				AD954E34A5C3F37E99FB92D3 /* StudioViewModel.swift in Sources */,
+				44244B0797528351B02840A3 /* StudioWorkspaceView.swift in Sources */,
+				DD114E4ECD48CB56B506C20D /* YOHAKUApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0C91BE9FCB5BC717BFDB1AF3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		31696A071A76365A4EDECB8D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/YOHAKU.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Sources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.yohaku.studio;
+				PRODUCT_NAME = YOHAKU;
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Debug;
+		};
+		CDEF92D2034AC866FE248F2F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/YOHAKU.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Sources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.yohaku.studio;
+				PRODUCT_NAME = YOHAKU;
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Release;
+		};
+		D5F8E93EA44D9A63D34F578D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0D923DF651E8E8461220EA3E /* Build configuration list for PBXProject "YOHAKU" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0C91BE9FCB5BC717BFDB1AF3 /* Debug */,
+				D5F8E93EA44D9A63D34F578D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		908324794011A98A79B31C73 /* Build configuration list for PBXNativeTarget "YOHAKU" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				31696A071A76365A4EDECB8D /* Debug */,
+				CDEF92D2034AC866FE248F2F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A42ACBC6378FBFE6A99F201F /* XCLocalSwiftPackageReference "../../engines/apple-swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../engines/apple-swift";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1190667897D9C84E94D4D19C /* YohakuDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = YohakuDesignSystem;
+		};
+		53F55B15F1E655FB4A26A556 /* YohakuEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = YohakuEngine;
+		};
+		DA314E5292260D38A2FD16D8 /* YohakuCoreBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = YohakuCoreBridge;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = B3BA0788CB13F27CBA1D4CBB /* Project object */;
+}

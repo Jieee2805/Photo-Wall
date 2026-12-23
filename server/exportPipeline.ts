@@ -1,14 +1,12 @@
 import './cityDetail';
 import {videoDimensions} from '../shared/exportSizes';
-import { decorationArt, galleryArt, imprint, postcardFrame, mountArt } from '../shared/printArt';
-import { stickerArt } from '../shared/stickerArt';
-import { planGrades } from '../shared/colorGrading';
+import { buildLiveManifest, buildSceneManifest as buildSharedSceneManifest } from '../shared/manifestBuilder';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { computeCanvasLogicalSize, computeExportDimensions } from '../shared/layoutEngine';
+import { computeExportDimensions } from '../shared/layoutEngine';
 import { computeSlices } from '../shared/slicing';
 import type {
   ExportedFileInfo,
@@ -88,141 +86,16 @@ function buildSceneManifest(
   gainMapOutputPath?: string,
   multiOutputs?: Array<{ format: string; outputPath: string }>
 ) {
-  const { document: doc, photos, placed, decorations } = req;
-  const dates = new Map(photos.map(p => [p.id,p.dateTaken]));
-  const visibleIds = new Set(placed.filter(p => !p.hidden).map(p => p.photoId));
-  const visiblePhotos = photos.filter(photo => visibleIds.has(photo.id));
-  const {table,gains} = planGrades(doc.tone, visiblePhotos);
-  const hdrCount = photos.filter((p) => p.isHDR).length;
-  const liveCount = photos.filter((p) => p.isLive).length;
-  const { logicalWidth, logicalHeight } = computeCanvasLogicalSize(doc.canvas.aspectWidth, doc.canvas.aspectHeight);
-  return {
-    styleId: doc.styleId,
-    materialRenderMode: doc.materialRenderMode ?? 'classic2d',
-    arrangement: doc.arrangement,
-    seed: doc.seed,
-    logicalWidth,
-    logicalHeight,
+  return buildSharedSceneManifest({
+    request: req,
     exportScale,
     tileRect,
     outputPath,
-    multiOutputs: multiOutputs ?? null,
-    gainMapOutputPath: gainMapOutputPath ?? null,
-    sdrOutputPath: null,
     format,
-    quality: req.jpegQuality || 0.92,
     useHDR,
-    photoAspectMode: doc.canvas.photoAspectMode,
-    canvasFrame: doc.canvasFrame,
-    standard: doc.standard,
-    photowall: {...doc.photowall,polaroidCaption:true,...(doc.styleId==='gallery'?{backgroundId:doc.gallery.backgroundId??null,backgroundMix:doc.gallery.backgroundMix}:{})},
-    atmosphere: doc.atmosphere,
-    film: doc.film,
-    zine: doc.zine,
-    polaroid: null,
-    chromatic: null,
-    postcard: doc.postcard,
-    gallery: doc.gallery,
-    calendar: doc.calendar,
-    tone: { ...doc.tone, hdrEnabled: useHDR },
-    stamp: doc.stamp,
-    totalPhotosCount: photos.length,
-    totalHDRCount: hdrCount,
-    totalLiveCount: liveCount,
-    assets: photos.map((p) => ({
-      id: p.id,
-      filePath: p.filePath,
-      width: p.width,
-      height: p.height,
-      aspect: p.aspect,
-      dateTaken: p.dateTaken ?? null,
-      cameraModel: p.cameraModel ?? null,
-      isHDR: p.isHDR,
-      headroom: p.headroom,
-      isLive: p.isLive,
-      mp4Offset: p.mp4Offset ?? null,
-      mp4Length: p.mp4Length ?? null,
-      presentationTimestampUs: p.presentationTimestampUs ?? 0,
-      videoDuration: p.videoDuration ?? 2.0,
-    })),
-    placed: placed.map((item) => ({
-      photoId: item.photoId,
-      photoTone: table.get(item.photoId),
-      highlightGain:gains.get(item.photoId),
-      imprint: doc.styleId==='film'||doc.styleId==='postcard'||postcardFrame(doc,item) ? imprint(doc,item,dates.get(item.photoId)) : undefined,
-      art: doc.styleId === 'gallery' ? galleryArt(doc.gallery,item) : mountArt(doc,item,dates.get(item.photoId)),
-      x: item.x,
-      y: item.y,
-      width: item.width,
-      height: item.height,
-      rotation: item.rotation,
-      zIndex: item.zIndex,
-      cropX: item.cropX,
-      cropY: item.cropY,
-      cropZoom: item.cropZoom,
-      isHero: item.isHero,
-      hidden: item.hidden,
-      frameOverride: item.frameOverride ?? null,
-      fastenerOverride: item.fastenerOverride ?? null,
-      fastenerColorOverride: item.fastenerColorOverride ?? null,
-      tapeVariant: item.tapeVariant ?? 0,
-      captionOverride: item.captionOverride ?? null,
-      decorSeed: ((item.decorSeed ?? 12345) >>> 0),
-      chapterLabel: item.chapterLabel ?? null,
-      placardText: item.placardText ?? null,
-    })),
-    decorations: [
-      ...decorations.map((d) => ({
-        kind: d.kind,
-        art: decorationArt(doc,d,visiblePhotos),
-        x: d.x,
-        y: d.y,
-        width: d.width,
-        height: d.height,
-        label: d.label ?? null,
-        sublabel: d.sublabel ?? null,
-        color: d.color ?? null,
-        rotation:d.rotation,
-        orientation: d.orientation ?? null,
-        sprocketSide: d.sprocketSide ?? null,
-        stripIndex: d.stripIndex ?? null,
-        frameCount: d.frameCount ?? null,
-        sag: d.sag ?? null,
-        filmStyle: d.filmStyle ?? null,
-        framePositions: d.framePositions ?? null,
-        leadWidth: d.leadWidth ?? null,
-        tailWidth: d.tailWidth ?? null,
-        rollCapStart: d.rollCapStart ?? null,
-        rollCapEnd: d.rollCapEnd ?? null,
-      })),
-      ...(doc.stickers ?? [])
-        .slice()
-        .sort((a, b) => a.zIndex - b.zIndex)
-        .map((st) => ({
-          kind: 'sticker',
-          art: stickerArt(st),
-          x: st.x - st.width / 2,
-          y: st.y - st.height / 2,
-          width: st.width,
-          height: st.height,
-          label: st.kind,
-          sublabel: st.variant,
-          color: st.paperColor || null,
-          rotation: st.rotation,
-          orientation: null,
-          sprocketSide: null,
-          stripIndex: null,
-          frameCount: null,
-          sag: null,
-          filmStyle: null,
-          framePositions: null,
-          leadWidth: null,
-          tailWidth: null,
-          rollCapStart: null,
-          rollCapEnd: null,
-        })),
-    ],
-  };
+    gainMapOutputPath,
+    multiOutputs,
+  });
 }
 
 async function runNativeRenderScene(manifest: unknown, tempDir: string, tag: string): Promise<void> {
@@ -637,21 +510,22 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
           targetPath: string,
           transferOverride?: 'pq' | 'hlg'
         ) => {
-          const sceneForLive = buildSceneManifest(req, dims.exportScale, slice, targetPath, 'sdr-png', hdrVideo);
-          const liveManifest = {
-            scene: sceneForLive,
-            playbackEV: req.playbackEV ?? 0,
-            reportPath: path.join(tempDir, 'live-counts.json'),
+          const liveManifest = buildLiveManifest({
+            request: req,
+            exportScale: dims.exportScale,
+            tileRect: slice,
             videoWidth: vidW,
             videoHeight: vidH,
             fps: 30,
-            durationSec: Math.max(1.5, Math.min(8.0, req.videoDurationSec || 3.0)),
+            durationSec: req.videoDurationSec || 3.0,
             choreography: req.videoChoreography || 'wave',
             transfer: transferOverride || req.videoTransfer || 'pq',
             useHDR: hdrVideo,
+            playbackEV: req.playbackEV ?? 0,
+            reportPath: path.join(tempDir, 'live-counts.json'),
             tempDir: path.join(tempDir, 'clips'),
             outputPath: targetPath,
-          };
+          });
           const lmPath = path.join(tempDir, `live_${slice.label}_${hdrVideo ? 'hdr' : 'sdr'}.${ext}.json`);
           await fsp.writeFile(lmPath, JSON.stringify(liveManifest), 'utf-8');
           await runOneShot(NATIVE_BIN, ['render-live', lmPath]);

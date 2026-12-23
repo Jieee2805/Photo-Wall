@@ -4,12 +4,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "build:shared-core": "vite build --config vite.shared.config.ts",
+    "watch:shared-core": "vite build --config vite.shared.config.ts --watch",
     "build:native": "bash scripts/build-native.sh",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "dev": "concurrently -k -n server,client -c cyan,yellow \"npm run dev:server\" \"npm run dev:client\"",
     "build:client": "vite build",
-    "build": "npm run build:native && npm run build:client",
+    "build": "npm run build:shared-core && npm run build:native && npm run build:client",
     "start": "tsx server/index.ts"
   },
   "keywords": [],

@@ -19,6 +19,15 @@ struct GpsPayload: Codable {
     let lng: Double
 }
 
+struct PhotoMeterPayload: Codable {
+    let low: Double
+    let mid: Double
+    let high: Double
+    let chroma: Double
+    let warm: Double
+    let green: Double
+}
+
 struct ScanPhotoResult: Codable {
     let id: String
     let filePath: String
@@ -46,6 +55,7 @@ struct ScanPhotoResult: Codable {
     let videoDuration: Double?
     let oklch: OklchPayload
     let dominantHex: String
+    let meter: PhotoMeterPayload?
     let error: String?
 }
 

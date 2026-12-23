@@ -83,6 +83,7 @@ enum HDRCompositor {
                 isHDR: false, headroom: 1.0, isLive: false,
                 mp4Offset: nil, mp4Length: nil, presentationTimestampUs: nil, videoDuration: nil,
                 oklch: OklchPayload(l: 0.5, c: 0, h: 0), dominantHex: "#808080",
+                meter: nil,
                 error: "Cannot decode image properties"
             )
         }
@@ -163,9 +164,9 @@ enum HDRCompositor {
         // Detect Xiaomi/Google Motion Photo (Live Photo)
         let motionInfo = MotionPhotoParser.inspect(url: url)
 
-        // Generate cached 320px thumbnail (preserving GainMap if HDR!) + sample dominant OKLCH color
+        // Generate cached 320px thumbnail (preserving GainMap if HDR!) + sample dominant OKLCH color & 48x48 meter
         let thumbPath = thumbDir.appendingPathComponent("\(id).jpg").path
-        let colorSample: (OklchPayload, String)
+        let colorSample: (OklchPayload, String, PhotoMeterPayload?)
         if !fm.fileExists(atPath: thumbPath) {
             colorSample = generateThumbAndSampleColor(src: src, dstPath: thumbPath, maxEdge: thumbSize, isHDR: isHDR)
         } else {
@@ -199,6 +200,7 @@ enum HDRCompositor {
             videoDuration: motionInfo.isLive ? 2.0 : nil,
             oklch: colorSample.0,
             dominantHex: colorSample.1,
+            meter: colorSample.2,
             error: nil
         )
     }
@@ -229,7 +231,7 @@ enum HDRCompositor {
         dstPath: String,
         maxEdge: Int,
         isHDR: Bool
-    ) -> (OklchPayload, String) {
+    ) -> (OklchPayload, String, PhotoMeterPayload?) {
         let dstURL = URL(fileURLWithPath: dstPath)
         try? FileManager.default.createDirectory(at: dstURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
@@ -240,7 +242,7 @@ enum HDRCompositor {
             kCGImageSourceShouldCacheImmediately: false,
         ]
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
-            return (OklchPayload(l: 0.5, c: 0, h: 0), "#808080")
+            return (OklchPayload(l: 0.5, c: 0, h: 0), "#808080", nil)
         }
 
         // Write JPEG thumbnail preserving GainMap when supported (so Safari/Chrome on XDR show real HDR thumbs!)
@@ -273,7 +275,9 @@ enum HDRCompositor {
             }
         }
 
-        return sampleDominantOklch(cgImage: cgThumb)
+        let oklchSample = sampleDominantOklch(cgImage: cgThumb)
+        let meter = computeMeter(cgImage: cgThumb)
+        return (oklchSample.0, oklchSample.1, meter)
     }
 
     /// Generates a TRUE ISO 21496-1 Gain Map Ultra HDR JPEG preview thumbnail (exact headroom preserved!)
@@ -368,12 +372,67 @@ enum HDRCompositor {
         return okCount
     }
 
-    private static func sampleColorFromFile(url: URL) -> (OklchPayload, String) {
+    private static func sampleColorFromFile(url: URL) -> (OklchPayload, String, PhotoMeterPayload?) {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-            return (OklchPayload(l: 0.5, c: 0, h: 0), "#808080")
+            return (OklchPayload(l: 0.5, c: 0, h: 0), "#808080", nil)
         }
-        return sampleDominantOklch(cgImage: cg)
+        let oklchSample = sampleDominantOklch(cgImage: cg)
+        return (oklchSample.0, oklchSample.1, computeMeter(cgImage: cg))
+    }
+
+    static func computeMeter(cgImage: CGImage) -> PhotoMeterPayload? {
+        let size = 48
+        let total = size * size
+        var bytes = [UInt8](repeating: 0, count: total * 4)
+        guard let ctx = CGContext(
+            data: &bytes,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: srgb,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+        var levels = [Double]()
+        levels.reserveCapacity(total)
+        var warm = 0.0
+        var green = 0.0
+        var neutral = 0.0
+        var chroma = 0.0
+
+        for i in 0..<total {
+            let r = Double(bytes[i * 4]) / 255.0
+            let g = Double(bytes[i * 4 + 1]) / 255.0
+            let b = Double(bytes[i * 4 + 2]) / 255.0
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            let c = max(r, max(g, b)) - min(r, min(g, b))
+            levels.append(y)
+            chroma += c
+            if y > 0.24 && y < 0.9 && c < 0.105 {
+                warm += r - b
+                green += g - (r + b) * 0.5
+                neutral += 1.0
+            }
+        }
+        levels.sort()
+        func quantile(_ p: Double) -> Double {
+            let idx = max(0, min(levels.count - 1, Int(floor(Double(levels.count) * p))))
+            return levels[idx]
+        }
+        let countD = Double(levels.count)
+        let weight = max(neutral, countD * 0.15)
+        return PhotoMeterPayload(
+            low: quantile(0.1),
+            mid: quantile(0.5),
+            high: quantile(0.96),
+            chroma: chroma / countD,
+            warm: warm / weight,
+            green: green / weight
+        )
     }
 
     private static func sampleDominantOklch(cgImage: CGImage) -> (OklchPayload, String) {

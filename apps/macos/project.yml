@@ -1,0 +1,74 @@
+name: YOHAKU
+options:
+  bundleIdPrefix: com.yohaku
+  deploymentTarget:
+    macOS: "15.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  YohakuAppleEngine:
+    path: ../../engines/apple-swift
+
+targets:
+  YOHAKU:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+        excludes:
+          - Info.plist
+          - YOHAKU.entitlements
+      - path: ../../dist/shared/yohaku-core-logic.js
+        buildPhase: resources
+        optional: true
+      - path: ../../server/cities.bin
+        buildPhase: resources
+      - path: ../../server/terrain.bin
+        buildPhase: resources
+      - path: ../../shared/cityIndex.json
+        buildPhase: resources
+      - path: ../../shared/terrainIndex.json
+        buildPhase: resources
+    dependencies:
+      - package: YohakuAppleEngine
+        product: YohakuEngine
+      - package: YohakuAppleEngine
+        product: YohakuCoreBridge
+      - package: YohakuAppleEngine
+        product: YohakuDesignSystem
+    preBuildScripts:
+      - name: Ensure Shared Core JS Bundle
+        basedOnDependencyAnalysis: false
+        script: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          ROOT_DIR="$SRCROOT/../.."
+          BUNDLE="$ROOT_DIR/dist/shared/yohaku-core-logic.js"
+          if [ ! -f "$BUNDLE" ]; then
+            echo "[YOHAKU] Building shared core JS bundle..."
+            (cd "$ROOT_DIR" && npm run build:shared-core)
+          fi
+    settings:
+      base:
+        PRODUCT_NAME: YOHAKU
+        PRODUCT_BUNDLE_IDENTIFIER: com.yohaku.studio
+        INFOPLIST_FILE: Sources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/YOHAKU.entitlements
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        COMBINE_HIDPI_IMAGES: YES
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+    scheme:
+      testTargets: []
