@@ -163,7 +163,7 @@ struct YohakuCoreBridgeTests {
         let queue = try #require(device.makeCommandQueue())
         let w = 64, h = 64
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-        desc.usage = [.renderTarget, .shaderRead]
+        desc.usage = [.renderTarget, .shaderRead, .shaderWrite]
         let tex = try #require(device.makeTexture(descriptor: desc))
 
         // Build asymmetric CGImage via makeTopDownContext style: row 0..31 RED (top), row 32..63 BLUE (bottom)
@@ -264,7 +264,7 @@ struct YohakuCoreBridgeTests {
 
         // Intermediate GPU texture (same path as HDRCompositor.renderToGPUTexture)
         let interDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-        interDesc.usage = [.shaderRead, .renderTarget]
+        interDesc.usage = [.shaderRead, .shaderWrite, .renderTarget]
         interDesc.storageMode = .private
         let interTex = try #require(device.makeTexture(descriptor: interDesc))
         let interCmd = try #require(queue.makeCommandBuffer())
@@ -278,7 +278,7 @@ struct YohakuCoreBridgeTests {
 
         // Render roundTripped to destination texture with isFlipped = true
         let outDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-        outDesc.usage = [.renderTarget, .shaderRead]
+        outDesc.usage = [.renderTarget, .shaderRead, .shaderWrite]
         let outTex = try #require(device.makeTexture(descriptor: outDesc))
         let cmd = try #require(queue.makeCommandBuffer())
         let dest = CIRenderDestination(width: w, height: h, pixelFormat: .rgba8Unorm, commandBuffer: cmd, mtlTextureProvider: { outTex })

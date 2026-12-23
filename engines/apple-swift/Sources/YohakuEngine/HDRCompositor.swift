@@ -253,7 +253,6 @@ enum HDRCompositor {
                 kCGImageDestinationImageMaxPixelSize: maxEdge,
                 kCGImageDestinationPreserveGainMap: true,
             ]
-            var err: Unmanaged<CFError>?
             // Try AddImageFromSource with gain map preservation first for tiny, fast HDR thumbs
             if let srcProps = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [String: Any] {
                 let rawOrient = (srcProps[kCGImagePropertyOrientation as String] as? Int) ?? 1
@@ -262,7 +261,6 @@ enum HDRCompositor {
                     wroteWithGM = CGImageDestinationFinalize(dest)
                 }
             }
-            _ = err
         }
 
         if !wroteWithGM {
@@ -816,7 +814,7 @@ enum HDRCompositor {
             height: h,
             mipmapped: false
         )
-        desc.usage = [.shaderRead, .renderTarget]
+        desc.usage = [.shaderRead, .shaderWrite, .renderTarget]
         desc.storageMode = .private
         guard let tex = device.makeTexture(descriptor: desc) else {
             return image.cropped(to: bounds)
