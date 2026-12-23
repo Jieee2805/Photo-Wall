@@ -5,6 +5,7 @@ import { computeSlices } from '@shared/slicing';
 import { decorationArt, galleryArt, imprint, postcardFrame, mountArt } from '@shared/printArt';
 import { stickerArt, stickerNeedsShadow } from '@shared/stickerArt';
 import { drawFilmHardware } from './filmHardware';
+import { FASTENER_CLAMP_SPRITE_SCALE, FASTENER_PIN_SPRITE_SCALE, getFastenerPBRImage } from './pbrProps';
 import { drawPrint } from './drawPrint';
 import type {
   CollageDocument,
@@ -195,15 +196,37 @@ export function drawFastener(
         mapPin: Math.max(2.8,shortSide*0.032),
         fineNail: Math.max(2.2,shortSide*0.024),
       }[fastener];
-      drawPin(ctx,fastener,ox+ow*(0.5+(rng()-0.5)*0.12),oy+1.15*r,r,dx,dy,colorHex,rng);
+      const px = ox+ow*(0.5+(rng()-0.5)*0.12);
+      const py = oy+1.15*r;
+      const tr = ctx.getTransform();
+      const s = r * FASTENER_PIN_SPRITE_SCALE;
+      const pbr = getFastenerPBRImage(fastener, lightAngleDeg, colorHex, s * Math.hypot(tr.a, tr.b));
+      if (pbr) {
+        ctx.drawImage(pbr, px - s * 0.5, py - s * 0.5, s, s);
+      } else {
+        drawPin(ctx,fastener,px,py,r,dx,dy,colorHex,rng);
+      }
       break;
     }
     case 'woodenPeg':
     case 'clip': {
       const peg = fastener === 'woodenPeg';
       const unit = Math.max(peg ? 6.5 : 8, shortSide * (peg ? 0.076 : 0.092));
-      drawClamp(ctx, peg, ox + ow * (0.5 + (rng() - 0.5) * 0.13), oy + unit * 0.20,
-        unit, (rng() - 0.5) * 9, dx, dy, rng);
+      const cx = ox + ow * (0.5 + (rng() - 0.5) * 0.13);
+      const cy = oy + unit * 0.20;
+      const rot = (rng() - 0.5) * 9;
+      const tr = ctx.getTransform();
+      const s = unit * FASTENER_CLAMP_SPRITE_SCALE;
+      const pbr = getFastenerPBRImage(fastener, lightAngleDeg, colorHex, s * Math.hypot(tr.a, tr.b));
+      if (pbr) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((rot * Math.PI) / 180);
+        ctx.drawImage(pbr, -s * 0.5, -s * 0.5, s, s);
+        ctx.restore();
+      } else {
+        drawClamp(ctx, peg, cx, cy, unit, rot, dx, dy, rng);
+      }
       break;
     }
     case 'photoCorners': {

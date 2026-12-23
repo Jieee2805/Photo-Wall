@@ -766,6 +766,11 @@ enum ProceduralMaterials {
             }
             let px = outerRect.midX + CGFloat(rng.range(-0.06,0.06)) * outerRect.width
             let py = outerRect.minY + radius * 1.15
+            if let pbr = PBRStudioRenderer.cachedFastenerCGImage(type: fastener, lightAngle: lightAngleDeg, colorHex: colorHex, size: 384) {
+                let s = radius * 3.45
+                drawTopDownImage(ctx: ctx, image: pbr, in: CGRect(x: px - s * 0.5, y: py - s * 0.5, width: s, height: s))
+                break
+            }
             ctx.saveGState()
             ctx.translateBy(x:px,y:py)
             ctx.scaleBy(x:radius,y:radius)
@@ -848,9 +853,20 @@ enum ProceduralMaterials {
             let peg = fastener == "woodenPeg"
             let unit = max((peg ? 6.5 : 8) * scale, shortSide * (peg ? 0.076 : 0.092))
             let cx = outerRect.midX + CGFloat(rng.range(-0.065,0.065)) * outerRect.width
+            let cy = outerRect.minY + unit * 0.20
+            let rotDeg = CGFloat(rng.range(-4.5,4.5))
+            if let pbr = PBRStudioRenderer.cachedFastenerCGImage(type: fastener, lightAngle: lightAngleDeg, colorHex: colorHex, size: 384) {
+                let s = unit * 3.7
+                ctx.saveGState()
+                ctx.translateBy(x: cx, y: cy)
+                ctx.rotate(by: rotDeg * .pi / 180)
+                drawTopDownImage(ctx: ctx, image: pbr, in: CGRect(x: -s * 0.5, y: -s * 0.5, width: s, height: s))
+                ctx.restoreGState()
+                break
+            }
             ctx.saveGState()
-            ctx.translateBy(x:cx, y:outerRect.minY + unit * 0.20)
-            ctx.rotate(by:CGFloat(rng.range(-4.5,4.5)) * .pi / 180)
+            ctx.translateBy(x:cx, y:cy)
+            ctx.rotate(by:rotDeg * .pi / 180)
             ctx.scaleBy(x:unit,y:unit)
             ctx.setShadow(offset:CGSize(width:dx*unit*0.19,height: -dy*unit*0.24),blur:unit*0.23,color:cgColor("#301f13",alpha:0.4))
             if peg {
@@ -2095,6 +2111,14 @@ enum ProceduralMaterials {
 
     // MARK: - Photorealistic 3D 35mm Film Hardware (Leader Tongue & Metallic Canister)
 
+    private static func drawTopDownImage(ctx: CGContext, image: CGImage, in rect: CGRect) {
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX, y: rect.minY + rect.height)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
+        ctx.restoreGState()
+    }
+
     static func drawFilmHardware(
         ctx: CGContext,
         d: RenderDecoration,
@@ -2126,7 +2150,7 @@ enum ProceduralMaterials {
             return defaultEdge
         }()
 
-        let canKind = (filmCfg.cartridge != nil && filmCfg.cartridge != "none") ? filmCfg.cartridge! : nil
+        let canKind = (filmCfg.cartridge != nil && filmCfg.cartridge != "none") ? PBRStudioRenderer.normalizeStock(filmCfg.cartridge) : nil
         let showSprockets = (filmCfg.style == "kodak35" || filmCfg.style == "cinema35") && filmCfg.showSprockets
         let perfScale = CGFloat(filmCfg.perforationScale ?? 1.0)
         let lightbox = filmCfg.lightboxGlow ?? true
@@ -2135,14 +2159,13 @@ enum ProceduralMaterials {
 
         if lead > 0 && startCap != "none" {
             if startCap == "both", let ck = canKind {
-                let canDepth = min(lead * 0.56, h * 0.72)
+                let canDepth = min(lead * 0.58, h * 0.94)
                 let tongueLen = max(8, lead - canDepth)
-                drawLeaderTongue(ctx: ctx, len: tongueLen, h: h, baseHex: stockBase, edgeInk: edgeInk, lightbox: lightbox, sprocketCut: sprocketCut, showSprockets: showSprockets, perfScale: perfScale, side: "start", totalW: canDepth + tongueLen, scale: exportScale)
                 ctx.saveGState()
-                ctx.translateBy(x: canDepth + 0.5, y: 0)
-                ctx.scaleBy(x: -1, y: 1)
-                drawFilmCanister3D(ctx: ctx, slotX: 0, slotW: canDepth, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "end", scale: exportScale)
+                ctx.translateBy(x: canDepth, y: 0)
+                drawLeaderTongue(ctx: ctx, len: tongueLen, h: h, baseHex: stockBase, edgeInk: edgeInk, lightbox: lightbox, sprocketCut: sprocketCut, showSprockets: showSprockets, perfScale: perfScale, side: "start", totalW: tongueLen, scale: exportScale)
                 ctx.restoreGState()
+                drawFilmCanister3D(ctx: ctx, slotX: 0, slotW: canDepth, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "start", scale: exportScale)
             } else if startCap == "leader" {
                 drawLeaderTongue(ctx: ctx, len: lead, h: h, baseHex: stockBase, edgeInk: edgeInk, lightbox: lightbox, sprocketCut: sprocketCut, showSprockets: showSprockets, perfScale: perfScale, side: "start", totalW: w, scale: exportScale)
             } else if startCap == "canister", let ck = canKind {
@@ -2270,6 +2293,42 @@ enum ProceduralMaterials {
         kind: String, filmLabel: String, side: String, scale: CGFloat
     ) {
         if slotW <= 8 || stripH <= 8 { return }
+        let normKind = PBRStudioRenderer.normalizeStock(kind)
+        let lipSide = side == "start" ? "right" : "left"
+        let stripSpanV = PBRStudioRenderer.stripBotV - PBRStudioRenderer.stripTopV
+        let spriteH = stripH / stripSpanV
+        let spriteW = spriteH * PBRStudioRenderer.canisterAspect
+        let pixelH = spriteH * scale
+        let renderW = pixelH > 1100 ? 1280 : pixelH > 680 ? 960 : 640
+        let renderH = Int(CGFloat(renderW) / PBRStudioRenderer.canisterAspect)
+
+        if let pbr = PBRStudioRenderer.cachedCanisterCGImage(stock: normKind, lipSide: lipSide, width: renderW, height: renderH) {
+            let seamX = side == "start" ? (slotX + slotW) : slotX
+            let seamU = side == "start" ? PBRStudioRenderer.seamURight : PBRStudioRenderer.seamULeft
+            let spriteX = seamX - seamU * spriteW
+            let spriteY = -PBRStudioRenderer.stripTopV * spriteH
+            let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+
+            // Soft Ambient Occlusion shadow cast onto the adjacent 35mm strip tucking into the velvet mouth
+            let aoW = stripH * 0.24
+            if let ao = CGGradient(colorsSpace: cs, colors: [
+                cgColor("#060504", alpha: 0.64), cgColor("#0C0906", alpha: 0.20), cgColor("#0C0906", alpha: 0.0)
+            ] as CFArray, locations: [0, 0.42, 1]) {
+                ctx.saveGState()
+                let aoRect = side == "start"
+                    ? CGRect(x: seamX - 1, y: 0, width: aoW + 1, height: stripH)
+                    : CGRect(x: seamX - aoW, y: 0, width: aoW + 1, height: stripH)
+                ctx.clip(to: aoRect)
+                let p0 = CGPoint(x: seamX, y: 0)
+                let p1 = CGPoint(x: side == "start" ? seamX + aoW : seamX - aoW, y: 0)
+                ctx.drawLinearGradient(ao, start: p0, end: p1, options: [])
+                ctx.restoreGState()
+            }
+
+            drawTopDownImage(ctx: ctx, image: pbr, in: CGRect(x: spriteX, y: spriteY, width: spriteW, height: spriteH))
+            return
+        }
+
         let pal: (body: String, band: String, ink: String, accent: String, iso: String, sub: String, exp: String, dxBg: String) = {
             switch kind {
             case "fern": return ("#2C7B56", "#152A21", "#FAF6E9", "#E04B36", "400", "SUPERIA X-TRA 400", "36 exp.", "#111C17")

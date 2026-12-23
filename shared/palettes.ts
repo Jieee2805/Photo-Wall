@@ -6,6 +6,7 @@ import type {
   CollageDocument,
   CollageStyleId,
   FastenerId,
+  FilmCartridgeId,
   FilmStylePreset,
   FrameId,
   GalleryFrameMaterial,
@@ -309,6 +310,112 @@ export const STYLE_LIST: StyleMeta[] = [
     badge: '新',
   },
 ];
+
+export type NormalizedFilmCartridgeId =
+  | 'none'
+  | 'kodakGold200'
+  | 'kodakPortra400'
+  | 'kodakUltramax400'
+  | 'fujiSuperia400'
+  | 'ilfordHp5'
+  | 'cinestill800t';
+
+export interface FilmCartridgeSpec {
+  id: Exclude<NormalizedFilmCartridgeId, 'none'>;
+  brand: string;
+  name: string;
+  iso: string;
+  code: string;
+  edgeLabel: string;
+  swatch: [string, string, string];
+  desc: string;
+}
+
+export const FILM_CARTRIDGE_PRESETS: FilmCartridgeSpec[] = [
+  {
+    id: 'kodakGold200',
+    brand: 'Kodak',
+    name: 'Gold 200',
+    iso: '200',
+    code: 'GB 135-36',
+    edgeLabel: 'KODAK GOLD 200',
+    swatch: ['#F4B41A', '#C9241B', '#171512'],
+    desc: '经典暖金烤漆铁壳 · 日光彩负',
+  },
+  {
+    id: 'kodakPortra400',
+    brand: 'Kodak',
+    name: 'Portra 400',
+    iso: '400',
+    code: 'PORTRA 400',
+    edgeLabel: 'KODAK PORTRA 400',
+    swatch: ['#E6C57A', '#5C4026', '#C9241B'],
+    desc: '哑光香槟金 · 专业人像负片',
+  },
+  {
+    id: 'kodakUltramax400',
+    brand: 'Kodak',
+    name: 'UltraMax 400',
+    iso: '400',
+    code: 'GC 135-36',
+    edgeLabel: 'KODAK 400 GC',
+    swatch: ['#F5B718', '#1B499B', '#C9241B'],
+    desc: '黄蓝撞色经典壳 · 高感光旅行卷',
+  },
+  {
+    id: 'fujiSuperia400',
+    brand: 'FUJIFILM',
+    name: 'Superia 400',
+    iso: '400',
+    code: 'CH 135-36',
+    edgeLabel: 'FUJI SUPERIA 400',
+    swatch: ['#0E6B47', '#0A3E2A', '#E8E6DF'],
+    desc: '富士墨绿金属壳 · 日系清透色调',
+  },
+  {
+    id: 'ilfordHp5',
+    brand: 'ILFORD',
+    name: 'HP5 Plus 400',
+    iso: '400',
+    code: 'HP5 PLUS',
+    edgeLabel: 'ILFORD HP5 PLUS',
+    swatch: ['#F0EFEA', '#161618', '#A5A8AE'],
+    desc: '黑白极简银灰壳 · 银盐纪实经典',
+  },
+  {
+    id: 'cinestill800t',
+    brand: 'CineStill',
+    name: '800Tungsten',
+    iso: '800T',
+    code: '800T C-41',
+    edgeLabel: 'CINESTILL 800T',
+    swatch: ['#F3EEE2', '#B82924', '#1E1B18'],
+    desc: '奶白红标电影卷 · 夜景灯光光晕',
+  },
+];
+
+export function normalizeFilmCartridge(id?: FilmCartridgeId | string | null): NormalizedFilmCartridgeId {
+  switch (id) {
+    case 'honey':
+    case 'kodakGold200':
+      return 'kodakGold200';
+    case 'kodakPortra400':
+      return 'kodakPortra400';
+    case 'kodakUltramax400':
+      return 'kodakUltramax400';
+    case 'fern':
+    case 'fujiSuperia400':
+      return 'fujiSuperia400';
+    case 'carbon':
+    case 'ilfordHp5':
+      return 'ilfordHp5';
+    case 'cinestill':
+    case 'cinestill800t':
+      return 'cinestill800t';
+    default:
+      return 'none';
+  }
+}
 
 export const FILM_STOCKS = {
   obsidian: { label: '炭黑银盐', base: '#1E1D1B', edgeText: '#D9AE68', sprocketCut: '#EFECE6', frameBg: '#141311' },
@@ -678,8 +785,8 @@ export const CURATED_MOODBOARDS: CuratedMoodboard[] = [
     id: 'kodak35Roll',
     name: '35mm 复古印样',
     jpName: 'フィルム',
-    tagline: '蜂蜜黄暗盒与片头，炭黑齿孔怀旧负片',
-    swatchColors: ['#1E1D1B', '#FFC339', '#D9AE68'],
+    tagline: 'Kodak Gold 200 暗盒与片头，炭黑齿孔怀旧负片',
+    swatchColors: ['#1E1D1B', '#F4B41A', '#C9241B'],
     apply: (b) => ({
       styleId: 'film',
       arrangement: 'chronological',
@@ -691,8 +798,11 @@ export const CURATED_MOODBOARDS: CuratedMoodboard[] = [
         subMode: 'strip35',
         orientation: 'horizontal',
         stockColor: 'obsidian',
-        cartridge: 'honey',
+        cartridge: 'kodakGold200',
+        filmLabel: 'KODAK GOLD 200',
         leader: true,
+        singleRoll: false,
+        canisterPlacement: 'start',
         showSprockets: true,
         showFrameNumbers: true,
         showDxBarcode: true,
@@ -832,8 +942,8 @@ export const CURATED_MOODBOARDS: CuratedMoodboard[] = [
     id: 'singleRoll35',
     name: '整幅单卷胶卷',
     jpName: '一本巻き',
-    tagline: '整幅画布化作一卷 35mm 胶卷，首端片头 · 尾端立体暗盒',
-    swatchColors: ['#2F2620', '#F4B41A', '#EFECE6'],
+    tagline: '整幅画布化作一卷 35mm 胶卷，首端片头 · 尾端 Kodak 400 暗盒',
+    swatchColors: ['#2F2620', '#F5B718', '#1B499B'],
     apply: (b) => ({
       styleId: 'film',
       arrangement: 'chronological',
@@ -845,7 +955,8 @@ export const CURATED_MOODBOARDS: CuratedMoodboard[] = [
         subMode: 'strip35',
         orientation: 'horizontal',
         stockColor: 'warmSepia',
-        cartridge: 'honey',
+        cartridge: 'kodakUltramax400',
+        filmLabel: 'KODAK 400 GC',
         leader: true,
         singleRoll: true,
         canisterPlacement: 'end',

@@ -1637,7 +1637,7 @@ export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): Layo
     const hasCan=!!(doc.film.cartridge&&doc.film.cartridge!=='none');
     const hasLeader=!!doc.film.leader;
     const singleRoll=!!doc.film.singleRoll;
-    const canAtStart=doc.film.canisterPlacement==='start';
+    const canAtStart=singleRoll ? doc.film.canisterPlacement==='start' : doc.film.canisterPlacement!=='end';
     const strips=result.decorations.filter(s=>s.framePositions?.length);
     const frames=new Map(result.placed.map(p=>[Math.round(p.x*10)+':'+Math.round(p.y*10),p]));
 
@@ -1648,12 +1648,12 @@ export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): Layo
       let lead=0,tail=0;
       let capStart:DecorativeLine['rollCapStart']='none';
       let capEnd:DecorativeLine['rollCapEnd']='none';
+      const canLen=depth*.94;
+      const ldrLen=depth*.78;
 
       if(singleRoll){
         const isFirst=sIdx===0;
         const isLast=sIdx===strips.length-1;
-        const canLen=depth*.82;
-        const ldrLen=depth*.76;
         if(strips.length===1){
           if(canAtStart){
             if(hasCan){lead=canLen;capStart='canister';}
@@ -1669,14 +1669,18 @@ export function generateLayout(photos: PhotoAsset[], doc: CollageDocument): Layo
           if(canAtStart&&hasLeader){tail=ldrLen;capEnd='leader';}
           else if(!canAtStart&&hasCan){tail=canLen;capEnd='canister';}
         }
-        const totalCap=lead+tail;
-        if(totalCap>length*.36){
-          const ratio=(length*.36)/totalCap;
-          lead*=ratio;tail*=ratio;
-        }
-      }else{
-        lead=Math.min(length*.26,depth*((hasLeader?.68:0)+(hasCan?.82:0)));
+      }else if(canAtStart){
+        lead=depth*((hasLeader?.68:0)+(hasCan?.94:0));
         capStart=hasCan&&hasLeader?'both':hasCan?'canister':'leader';
+      }else{
+        if(hasLeader){lead=ldrLen;capStart='leader';}
+        if(hasCan){tail=canLen;capEnd='canister';}
+      }
+
+      const totalCap=lead+tail;
+      if(totalCap>length*.40){
+        const ratio=(length*.40)/totalCap;
+        lead*=ratio;tail*=ratio;
       }
 
       if(lead<=0&&tail<=0)return;

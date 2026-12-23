@@ -18,6 +18,7 @@ import {
   scanFolder,
 } from './photoLibrary';
 import { EXPORTS_ROOT, getJob, measureJpeg, startExportJob, subscribeJob } from './exportPipeline';
+import { getCanisterPropPath, getFastenerPropPath } from './pbrPropService';
 import { deleteProject, listProjects, loadProject, pickFolderMacOS, revealInFinder, saveProject } from './projectStore';
 import type { ExportJobRequest } from '../shared/types';
 
@@ -40,6 +41,36 @@ app.get('/api/atlas/:key',(req,res)=>{
   if(!data)return res.sendStatus(404);
   res.set({'Content-Type':'application/json','Content-Encoding':'gzip','Cache-Control':'private, max-age=0, must-revalidate'});
   res.send(data);
+});
+
+// 3D PBR Studio Prop Sprites (rendered offline via macOS SceneKit + Metal and cached immutably)
+app.get('/api/pbr/canister', async (req, res) => {
+  try {
+    const stock = String(req.query.stock || 'kodakGold200');
+    const lipSide = req.query.lipSide === 'right' ? 'right' : 'left';
+    const w = Number(req.query.w) || 960;
+    const p = await getCanisterPropPath(stock, lipSide, w);
+    if (!p) return res.status(404).end();
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(p, { dotfiles: 'allow' });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'PBR canister render failed' });
+  }
+});
+
+app.get('/api/pbr/fastener', async (req, res) => {
+  try {
+    const type = String(req.query.type || 'brassPin');
+    const angle = Number(req.query.angle);
+    const color = String(req.query.color || 'E8C6C0');
+    const size = Number(req.query.size) || 384;
+    const p = await getFastenerPropPath(type, angle, color, size);
+    if (!p) return res.status(404).end();
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(p, { dotfiles: 'allow' });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'PBR fastener render failed' });
+  }
 });
 
 // Health & environment defaults

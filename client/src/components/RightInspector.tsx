@@ -21,6 +21,7 @@ import {
   CANVAS_RATIO_PRESETS,
   CANVAS_TARGET_PRESETS,
   FASTENER_PRESETS,
+  FILM_CARTRIDGE_PRESETS,
   FILM_STOCKS,
   FILM_STYLE_PRESETS,
   FRAME_PRESETS,
@@ -29,6 +30,7 @@ import {
   SURFACE_PRESETS,
   TONE_PRESETS,
   WASHI_TAPE_COLORS,
+  normalizeFilmCartridge,
 } from '@shared/palettes';
 import { computeGradeLUT, planGrades } from '@shared/colorGrading';
 import { computeExportDimensions } from '@shared/layoutEngine';
@@ -1471,49 +1473,105 @@ export const RightInspector: React.FC = () => {
 
             {doc.styleId === 'film' && (
               <>
-                {doc.film.style !== 'slideMount' && (
-                  <>
-                    <SectionTitle title="暗盒与片头" />
-                    <div className="material-nav" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
-                      {(['none', 'honey', 'fern', 'carbon', 'cinestill'] as const).map((cartridge, i) => (
-                        <button
-                          key={cartridge}
-                          aria-pressed={(doc.film.cartridge ?? 'none') === cartridge}
-                          onClick={() => setDoc((p) => ({ ...p, film: { ...p.film, cartridge } }))}
-                        >
-                          {['无', '蜂蜜黄', '松绿', '炭黑', '800T'][i]}
-                        </button>
-                      ))}
-                    </div>
-                    <ToggleRow
-                      label="整幅单卷胶卷"
-                      checked={!!doc.film.singleRoll}
-                      note="将整张画布视作一卷连续 35mm 胶卷，首条出片头、末条接立体暗盒"
-                      onChange={(singleRoll) => setDoc((p) => ({ ...p, film: { ...p.film, singleRoll } }))}
-                    />
-                    {doc.film.singleRoll && (doc.film.cartridge ?? 'none') !== 'none' && (
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {([['end', '尾端立体暗盒'], ['start', '首端立体暗盒']] as const).map(([placement, label]) => (
+                {doc.film.style !== 'slideMount' && (() => {
+                  const normCartridge = normalizeFilmCartridge(doc.film.cartridge);
+                  const builtInLabels = new Set(['', 'YOHAKU 400', 'PRO 400H', 'VISION3 500T', ...FILM_CARTRIDGE_PRESETS.map((s) => s.edgeLabel)]);
+                  const pickCartridge = (id: typeof normCartridge) => {
+                    const spec = FILM_CARTRIDGE_PRESETS.find((s) => s.id === id);
+                    setDoc((p) => {
+                      const shouldSyncLabel = !!spec && builtInLabels.has((p.film.filmLabel || '').trim());
+                      return {
+                        ...p,
+                        film: {
+                          ...p.film,
+                          cartridge: id,
+                          ...(shouldSyncLabel ? { filmLabel: spec.edgeLabel } : {}),
+                        },
+                      };
+                    });
+                  };
+                  return (
+                    <>
+                      <SectionTitle
+                        title="3D 真实胶卷暗盒"
+                        right={
                           <button
-                            key={placement}
                             type="button"
-                            aria-pressed={(doc.film.canisterPlacement ?? 'end') === placement}
-                            onClick={() => updateFilm({ canisterPlacement: placement })}
-                            className={`y-chip h-[27px] rounded-md text-[10.5px] cursor-pointer border ${(doc.film.canisterPlacement ?? 'end') === placement ? 'y-chip-selected' : 'bg-[var(--paper-subtle)] border-[var(--hairline)]'}`}
+                            className="text-[10px] underline-offset-2 hover:underline cursor-pointer"
+                            style={{ color: normCartridge === 'none' ? 'var(--accent-indigo)' : 'var(--ink-muted)' }}
+                            onClick={() => pickCartridge('none')}
                           >
-                            {label}
+                            {normCartridge === 'none' ? '已隐藏' : '无暗盒'}
                           </button>
-                        ))}
+                        }
+                      />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {FILM_CARTRIDGE_PRESETS.map((spec) => {
+                          const active = normCartridge === spec.id;
+                          return (
+                            <button
+                              key={spec.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => pickCartridge(spec.id)}
+                              title={`${spec.brand} ${spec.name} · ${spec.desc}`}
+                              className={`y-chip relative flex flex-col items-center p-1.5 rounded-lg cursor-pointer border transition-colors ${active ? 'y-chip-selected' : 'bg-[var(--paper-subtle)] border-[var(--hairline)]'}`}
+                            >
+                              <div className="w-full h-[64px] flex items-center justify-center overflow-hidden rounded-md" style={{ background: 'linear-gradient(180deg, rgba(252,250,245,0.8) 0%, rgba(235,229,218,0.6) 100%)' }}>
+                                <img
+                                  alt={`${spec.brand} ${spec.name}`}
+                                  src={`/api/pbr/canister?stock=${encodeURIComponent(spec.id)}&lipSide=${(doc.film.canisterPlacement ?? 'end') === 'start' ? 'right' : 'left'}&w=320`}
+                                  className="h-[60px] w-auto object-contain drop-shadow-sm"
+                                  loading="lazy"
+                                />
+                              </div>
+                              <div className="w-full text-center mt-1 leading-tight">
+                                <div className="text-[9.5px] font-semibold truncate">{spec.brand}</div>
+                                <div className="text-[9px] truncate" style={{ color: 'var(--ink-muted)' }}>{spec.name}</div>
+                              </div>
+                              {active && <Check className="material-tick" />}
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
-                    <ToggleRow
-                      label="保留片头"
-                      checked={!!doc.film.leader}
-                      note="过短的胶片段自动省略片头和暗盒"
-                      onChange={(leader) => setDoc((p) => ({ ...p, film: { ...p.film, leader } }))}
-                    />
-                  </>
-                )}
+                      <ToggleRow
+                        label="整幅单卷胶卷"
+                        checked={!!doc.film.singleRoll}
+                        note="将整张画布视作一卷连续 35mm 胶卷，一端片头、另一端 3D 暗盒"
+                        onChange={(singleRoll) => setDoc((p) => ({ ...p, film: { ...p.film, singleRoll } }))}
+                      />
+                      {normCartridge !== 'none' && (
+                        <div className="space-y-1">
+                          <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>暗盒起止位置</div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {([['start', '左上角起卷'], ['end', '右下角收卷']] as const).map(([placement, label]) => {
+                              const activePlacement = doc.film.singleRoll
+                                ? (doc.film.canisterPlacement ?? 'end') === placement
+                                : (doc.film.canisterPlacement ?? 'start') === placement;
+                              return (
+                                <button
+                                  key={placement}
+                                  type="button"
+                                  aria-pressed={activePlacement}
+                                  onClick={() => updateFilm({ canisterPlacement: placement })}
+                                  className={`y-chip h-[28px] rounded-md text-[10.5px] font-medium cursor-pointer border ${activePlacement ? 'y-chip-selected' : 'bg-[var(--paper-subtle)] border-[var(--hairline)]'}`}
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      <ToggleRow
+                        label="保留片头"
+                        checked={!!doc.film.leader}
+                        note="过短的胶片段自动省略片头和暗盒"
+                        onChange={(leader) => setDoc((p) => ({ ...p, film: { ...p.film, leader } }))}
+                      />
+                    </>
+                  );
+                })()}
                 <SectionTitle title="胶卷款式" />
                 <div className="space-y-1.5">
                   {FILM_STYLE_PRESETS.map((fs) => {

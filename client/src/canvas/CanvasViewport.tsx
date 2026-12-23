@@ -11,6 +11,7 @@ import { PhotoFinish } from './PhotoFinish';
 import { normalizeCuts } from '@shared/slicing';
 import { useStudioStore } from '../store/useStudioStore';
 import { imagePyramid } from './imagePyramid';
+import { subscribePbrReady } from './pbrProps';
 import {
   getPhotoInnerRect,
   drawWallFastener, drawMount,
@@ -88,6 +89,7 @@ interface HdrPhotoCardProps {
   panX: number;
   panY: number;
   dpr: number;
+  pbrVersion: number;
   previewQuality: PreviewQuality;
   hdrImgFilter: string;
   gain?:number;
@@ -98,8 +100,8 @@ interface HdrPhotoCardProps {
 
 // Only the paper and hardware are rasterized. A clear aperture keeps the original
 // HDR <img> in the compositor and preserves stacking when cards overlap.
-const WallTrim: React.FC<Pick<HdrPhotoCardProps, 'item' | 'doc' | 'asset' | 'zoom' | 'dpr'>> =
-  ({ item, doc, asset, zoom, dpr }) => {
+const WallTrim: React.FC<Pick<HdrPhotoCardProps, 'item' | 'doc' | 'asset' | 'zoom' | 'dpr' | 'pbrVersion'>> =
+  ({ item, doc, asset, zoom, dpr, pbrVersion }) => {
     const ref = useRef<HTMLCanvasElement>(null);
     const wall = doc.photowall;
     const { width: w, height: h } = item;
@@ -111,7 +113,7 @@ const WallTrim: React.FC<Pick<HdrPhotoCardProps, 'item' | 'doc' | 'asset' | 'zoo
     // edits. Do not reallocate hundreds of bitmaps unless the trim changed.
     const lastPaint = useRef('');
     const paintKey = [
-      doc.styleId,item.slotIndex,doc.styleId==='film'?JSON.stringify(doc.film):doc.styleId==='postcard'||postcardFrame(doc,item)?JSON.stringify(doc.postcard):'',
+      pbrVersion, doc.styleId,item.slotIndex,doc.styleId==='film'?JSON.stringify(doc.film):doc.styleId==='postcard'||postcardFrame(doc,item)?JSON.stringify(doc.postcard):'',
       w, h, scale, pad, item.decorSeed, item.tapeVariant, item.captionOverride,
       item.frameOverride ?? wall.frame, item.fastenerOverride ?? wall.fastener,
       item.fastenerColorOverride ?? wall.fastenerColor, wall.frameBorderWidth, wall.frameColor,
@@ -148,6 +150,7 @@ const HdrPhotoCard: React.FC<HdrPhotoCardProps> = React.memo(({
   panX,
   panY,
   dpr,
+  pbrVersion,
   previewQuality,
   hdrImgFilter, grain,gain,proof,
   isHiddenByLive,
@@ -281,7 +284,7 @@ const HdrPhotoCard: React.FC<HdrPhotoCardProps> = React.memo(({
             feather={isStandard ? doc.standard.feather ?? 0 : 0}
             paper={bw > 0 ? doc.standard.borderColor : doc.standard.bgColor}/>}
       </div>
-      {(isFreeform||isSlideMount||isPostcard) && <WallTrim item={item} asset={asset} doc={doc} zoom={zoom} dpr={dpr} />}
+      {(isFreeform||isSlideMount||isPostcard) && <WallTrim item={item} asset={asset} doc={doc} zoom={zoom} dpr={dpr} pbrVersion={pbrVersion} />}
     </div>
   );
 });
@@ -334,6 +337,7 @@ export const CanvasViewport: React.FC = () => {
   const [cleanView, setCleanView] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [cacheVersion, setCacheVersion] = useState(0);
+  const [pbrVersion, setPbrVersion] = useState(0);
   const [isSettled, setIsSettled] = useState(true);
   const settleTimerRef = useRef<number | null>(null);
 
@@ -648,6 +652,13 @@ export const CanvasViewport: React.FC = () => {
     });
     return () => imagePyramid.setOnReady(null);
   }, [scheduleCacheRebuild, useDomHdrLayer]);
+
+  useEffect(() => {
+    return subscribePbrReady(() => {
+      setPbrVersion((v) => v + 1);
+      scheduleCacheRebuild();
+    });
+  }, [scheduleCacheRebuild]);
 
   // Keyboard shortcuts
   const prevPassthroughRef = useRef<boolean | null>(null);
@@ -1279,6 +1290,7 @@ export const CanvasViewport: React.FC = () => {
                 panX={0}
                 panY={0}
                 dpr={dpr}
+                pbrVersion={pbrVersion}
                 previewQuality={previewQuality}
                 hdrImgFilter={balance&&(asset.isHDR||doc.tone.expandSDR)?'none':filterFor(item.photoId)} grain={grain} gain={nativeProof?.grades.gains.get(item.photoId)}
                 proof={nativeProof&&(asset.isHDR?(nativeProof.grades.filter(item.photoId)!=='none'||nativeProof.grades.gains.has(item.photoId)):!!nativeProof.tone.expandSDR)?proofSettings(nativeProof.grades.table.get(item.photoId)??nativeProof.tone):undefined}

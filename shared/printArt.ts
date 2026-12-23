@@ -26,6 +26,9 @@ export function filmArt(d:DecorativeLine, cfg:CollageDocument['film']) {
   box(bodyStart,0,bodyW,h,stock.base,1,2);
   box(bodyStart,0,bodyW,h*.35,'#ffffff',.063,1,stock.base);
   box(bodyStart,h*.76,bodyW,h*.24,stock.base,.19,1,'#120e0a');
+  // Subtle glossy triacetate sheen strip along upper and lower film rails
+  line(bodyStart,h*.009,bodyEnd,h*.009,'#fff6e6',Math.max(.6,rim*.026),.30);
+  line(bodyStart,h*.991,bodyEnd,h*.991,'#090705',Math.max(.6,rim*.030),.48);
   for(const sign of [0,1]){
     const y=(depth:number)=>sign ? h-rim*depth : rim*depth;
     line(bodyStart,y(.035),bodyEnd,y(.035),'#ffeddb',rim*.024,.26);
@@ -35,7 +38,9 @@ export function filmArt(d:DecorativeLine, cfg:CollageDocument['film']) {
     const count=Math.max(1,Math.round(bodyW/(rim*.82)));
     for(let i=0;i<count;i++){
       const px=bodyStart+(i+.5)*bodyW/count-pw/2, py=y(.32)-ph/2;
-      box(px-.035*rim,py-.046*rim,pw+.07*rim,ph+.09*rim,'#080706',.65,ph*.23,'#bfaf8e');
+      // Beveled KS-1870 punched rim shadow + bright acetate cut lip
+      box(px-.042*rim,py-.054*rim,pw+.084*rim,ph+.108*rim,'#050403',.78,ph*.25,'#ccbca0');
+      box(px-.012*rim,py+.018*rim,pw+.024*rim,ph+.018*rim,'#fff8eb',.34,ph*.21);
       box(px,py,pw,ph,stock.sprocketCut,1,ph*.2,cfg.lightboxGlow?'#fffdf7':stock.sprocketCut);
     }
   }

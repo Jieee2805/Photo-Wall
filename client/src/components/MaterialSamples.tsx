@@ -1,9 +1,10 @@
 import {imprint,mountArt} from '@shared/printArt';
 import {drawPrint} from '../canvas/drawPrint';
 import type {PlacedPhoto} from '@shared/types';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AtmosphereMode, FastenerId, FrameId, SurfaceId } from '@shared/types';
 import { computeInnerRect, drawAtmosphereCanvas, drawFastener } from '../canvas/renderCollage';
+import { subscribePbrReady } from '../canvas/pbrProps';
 import { drawWallFrame } from '../canvas/wallMaterials';
 import { getSurfaceTileCanvas } from '../canvas/textures';
 import { createDefaultDocument } from '@shared/palettes';
@@ -18,6 +19,8 @@ type Sample = { frame: FrameId; paper: string; border: number; src?: string }
 // user photos are stored here. Only a local 320px library preview is sampled.
 export const MaterialSample = React.memo(function MaterialSample(props: Sample) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [pbrVer, setPbrVer] = useState(0);
+  useEffect(() => ('fastener' in props ? subscribePbrReady(() => setPbrVer((v) => v + 1)) : undefined), ['fastener' in props]);
   useEffect(() => {
     const ctx = ref.current?.getContext('2d');
     if (!ctx) return;
@@ -85,6 +88,6 @@ export const MaterialSample = React.memo(function MaterialSample(props: Sample) 
       drawAtmosphereCanvas(ctx,{...sampleDoc,atmosphere:{...sampleDoc.atmosphere, mode:props.light,
         intensity:1,softness:0.38}},100,60);
     }
-  }, [props]);
+  }, [props, pbrVer]);
   return <canvas ref={ref} width={300} height={180} aria-hidden="true" />;
 });

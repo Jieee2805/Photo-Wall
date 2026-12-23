@@ -1,5 +1,6 @@
 import type { CollageDocument, DecorativeLine } from '@shared/types';
-import { FILM_STOCKS } from '@shared/palettes';
+import { FILM_STOCKS, normalizeFilmCartridge } from '@shared/palettes';
+import { CANISTER_ANCHOR, getCanisterPBRImage } from './pbrProps';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -210,13 +211,45 @@ function drawFilmCanister3D(
   slotX: number,
   slotW: number,
   stripH: number,
-  kind: keyof typeof CANISTER_PALETTES,
+  kind: string,
   filmLabel: string,
   side: 'start' | 'end',
   scale: number
 ) {
   if (slotW <= 8 || stripH <= 8) return;
-  const pal = CANISTER_PALETTES[kind];
+  const normKind = normalizeFilmCartridge(kind);
+  const lipSide: 'left' | 'right' = side === 'start' ? 'right' : 'left';
+  const stripSpanV = CANISTER_ANCHOR.stripBotV - CANISTER_ANCHOR.stripTopV;
+  const spriteH = stripH / stripSpanV;
+  const spriteW = spriteH * CANISTER_ANCHOR.aspect;
+  const pbr = normKind !== 'none' ? getCanisterPBRImage(normKind, lipSide, spriteW * scale) : null;
+  if (pbr) {
+    const seamX = side === 'start' ? slotX + slotW : slotX;
+    const seamU = side === 'start' ? CANISTER_ANCHOR.seamURight : CANISTER_ANCHOR.seamULeft;
+    const spriteX = seamX - seamU * spriteW;
+    const spriteY = -CANISTER_ANCHOR.stripTopV * spriteH;
+
+    // Soft Ambient Occlusion shadow cast onto the adjacent 35mm strip tucking under the velvet lip
+    const aoW = stripH * 0.24;
+    ctx.save();
+    const ao = ctx.createLinearGradient(seamX, 0, side === 'start' ? seamX + aoW : seamX - aoW, 0);
+    ao.addColorStop(0, 'rgba(6,5,4,0.64)');
+    ao.addColorStop(0.42, 'rgba(12,9,6,0.20)');
+    ao.addColorStop(1, 'rgba(12,9,6,0)');
+    ctx.fillStyle = ao;
+    ctx.fillRect(side === 'start' ? seamX - 1 : seamX - aoW, 0, aoW + 1, stripH);
+    ctx.restore();
+
+    ctx.drawImage(pbr, spriteX, spriteY, spriteW, spriteH);
+    return;
+  }
+
+  const fallbackKey: keyof typeof CANISTER_PALETTES =
+    normKind === 'fujiSuperia400' ? 'fern'
+    : normKind === 'ilfordHp5' ? 'carbon'
+    : normKind === 'cinestill800t' ? 'cinestill'
+    : 'honey';
+  const pal = CANISTER_PALETTES[fallbackKey];
   ctx.save();
 
   // Mirror coordinate frame when canister sits at the left ('start') edge so lip faces the emerging strip on the right!
@@ -532,28 +565,27 @@ export function drawFilmHardware(
     : cfg.style === 'fuji120'
     ? '#a9d8bf'
     : stock.edgeText);
-  const canKind = cfg.cartridge && cfg.cartridge !== 'none' ? cfg.cartridge : null;
+  const canKind = cfg.cartridge && cfg.cartridge !== 'none' ? normalizeFilmCartridge(cfg.cartridge) : 'none';
+  const hasCan = canKind !== 'none';
   const showSprockets = (cfg.style === 'kodak35' || cfg.style === 'cinema35') && cfg.showSprockets;
   const perfScale = cfg.perforationScale ?? 1;
 
-  const startCap = d.rollCapStart ?? (lead > 0 ? (canKind && cfg.leader ? 'both' : canKind ? 'canister' : 'leader') : 'none');
+  const startCap = d.rollCapStart ?? (lead > 0 ? (hasCan && cfg.leader ? 'both' : hasCan ? 'canister' : 'leader') : 'none');
   const endCap = d.rollCapEnd ?? 'none';
 
   // Left cap ('start')
   if (lead > 0 && startCap !== 'none') {
-    if (startCap === 'both' && canKind) {
-      const canDepth = Math.min(lead * 0.56, h * 0.72);
+    if (startCap === 'both' && hasCan) {
+      const canDepth = Math.min(lead * 0.58, h * 0.94);
       const tongueLen = Math.max(8, lead - canDepth);
-      drawLeaderTongue(ctx, tongueLen, h, stock.base, edgeInk, cfg.lightboxGlow, stock.sprocketCut, showSprockets, perfScale, 'start', canDepth + tongueLen, scale);
-      // Draw canister sitting flush on left edge of the tongue
       ctx.save();
-      ctx.translate(canDepth + 0.5, 0);
-      ctx.scale(-1, 1);
-      drawFilmCanister3D(ctx, 0, canDepth, h, canKind, cfg.filmLabel, 'end', scale);
+      ctx.translate(canDepth, 0);
+      drawLeaderTongue(ctx, tongueLen, h, stock.base, edgeInk, cfg.lightboxGlow, stock.sprocketCut, showSprockets, perfScale, 'start', tongueLen, scale);
       ctx.restore();
+      drawFilmCanister3D(ctx, 0, canDepth, h, canKind, cfg.filmLabel, 'start', scale);
     } else if (startCap === 'leader') {
       drawLeaderTongue(ctx, lead, h, stock.base, edgeInk, cfg.lightboxGlow, stock.sprocketCut, showSprockets, perfScale, 'start', w, scale);
-    } else if (startCap === 'canister' && canKind) {
+    } else if (startCap === 'canister' && hasCan) {
       drawFilmCanister3D(ctx, 0, lead, h, canKind, cfg.filmLabel, 'start', scale);
     }
   }
@@ -562,7 +594,7 @@ export function drawFilmHardware(
   if (tail > 0 && endCap !== 'none') {
     if (endCap === 'leader') {
       drawLeaderTongue(ctx, tail, h, stock.base, edgeInk, cfg.lightboxGlow, stock.sprocketCut, showSprockets, perfScale, 'end', w, scale);
-    } else if (endCap === 'canister' && canKind) {
+    } else if (endCap === 'canister' && hasCan) {
       drawFilmCanister3D(ctx, w - tail, tail, h, canKind, cfg.filmLabel, 'end', scale);
     }
   }

@@ -6,7 +6,11 @@ import {avoids,bounds} from '../shared/negativeSpace';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateLayout} from '../shared/layoutEngine';
-import {createDefaultDocument} from '../shared/palettes';
+import {createDefaultDocument,FILM_CARTRIDGE_PRESETS,normalizeFilmCartridge} from '../shared/palettes';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
 import {decorationArt,filmArt,imprint,mountArt} from '../shared/printArt';
 import {stickerArt,STICKER_TEMPLATES} from '../shared/stickerArt';
 import {planGrades,gradeFilters} from '../shared/colorGrading';
@@ -595,5 +599,65 @@ test('stickerArt generates finite marks across all 5 sticker kinds and templates
       paperColor:tpl.paperColor,inkColor:tpl.inkColor,accentColor:tpl.accentColor,
     });
     assert.ok(marks.length>0);
+  }
+});
+
+test('Legacy film cartridge aliases normalize cleanly and all 6 stocks support start/end placement',()=>{
+  assert.equal(normalizeFilmCartridge('honey'),'kodakGold200');
+  assert.equal(normalizeFilmCartridge('fern'),'fujiSuperia400');
+  assert.equal(normalizeFilmCartridge('carbon'),'ilfordHp5');
+  assert.equal(normalizeFilmCartridge('cinestill'),'cinestill800t');
+  assert.equal(normalizeFilmCartridge('none'),'none');
+  assert.equal(FILM_CARTRIDGE_PRESETS.length,6);
+
+  for(const spec of FILM_CARTRIDGE_PRESETS){
+    for(const singleRoll of [true,false]){
+      for(const placement of ['start','end'] as const){
+        const doc=createDefaultDocument();
+        doc.styleId='film';
+        Object.assign(doc.film,{cartridge:spec.id,leader:true,singleRoll,canisterPlacement:placement});
+        const {decorations}=generateLayout(photos.slice(0,24),doc);
+        const strips=decorations.filter(d=>d.framePositions?.length);
+        assert.ok(strips.length>=2);
+        if(singleRoll){
+          assert.equal(strips[0].rollCapStart,placement==='start'?'canister':'leader');
+          assert.equal(strips[strips.length-1].rollCapEnd,placement==='start'?'leader':'canister');
+        }else if(placement==='start'){
+          assert.equal(strips[0].rollCapStart,'both');
+        }else{
+          assert.equal(strips[0].rollCapStart,'leader');
+          assert.equal(strips[0].rollCapEnd,'canister');
+        }
+      }
+    }
+  }
+});
+
+test('Native SceneKit Metal render-prop renders transparent RGBA canister and fastener PNGs',async()=>{
+  const tmpDir=path.join(process.cwd(),'.yohaku-cache','test_pbr_'+process.pid);
+  fs.mkdirSync(tmpDir,{recursive:true});
+  try{
+    const canOut=path.join(tmpDir,'can.png');
+    execFileSync('./native/bin/yohaku-engine',['render-prop',JSON.stringify({
+      kind:'canister',stock:'kodakUltramax400',lipSide:'left',width:320,height:480,outputPath:canOut,
+    })]);
+    const canRaw=await sharp(canOut).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    assert.equal(canRaw.info.width,320);
+    assert.equal(canRaw.info.height,480);
+    assert.equal(canRaw.data[3],0);
+    const midIdx=(Math.floor(480/2)*320+Math.floor(320/2))*4;
+    assert.equal(canRaw.data[midIdx+3],255);
+
+    const fasOut=path.join(tmpDir,'fas.png');
+    execFileSync('./native/bin/yohaku-engine',['render-prop',JSON.stringify({
+      kind:'fastener',fastenerType:'brassPin',lightAngle:132,colorHex:'#E8C6C0',width:256,height:256,outputPath:fasOut,
+    })]);
+    const fasRaw=await sharp(fasOut).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    assert.equal(fasRaw.info.width,256);
+    assert.equal(fasRaw.data[3],0);
+    const fMid=(128*256+128)*4;
+    assert.equal(fasRaw.data[fMid+3],255);
+  }finally{
+    fs.rmSync(tmpDir,{recursive:true,force:true});
   }
 });

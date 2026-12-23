@@ -439,3 +439,15 @@ struct StitchGainMapRequest: Codable {
     let headroom: Double
     let format: String?
 }
+
+struct RenderPropRequest: Codable {
+    let kind: String          // "canister" | "fastener"
+    let stock: String?        // normalized FilmCartridgeId
+    let lipSide: String?      // "left" | "right"
+    let fastenerType: String? // "brassPin" | "corkPin" | "woodPushPin" | "mapPin" | "fineNail" | "woodenPeg" | "clip"
+    let lightAngle: Double?   // degrees 0..360
+    let colorHex: String?
+    let width: Int
+    let height: Int
+    let outputPath: String
+}

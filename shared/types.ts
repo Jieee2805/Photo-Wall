@@ -72,6 +72,20 @@ export type FilmStylePreset =
   | 'hasselblad'
   | 'cinema35';
 
+export type FilmCartridgeId =
+  | 'none'
+  | 'kodakGold200'
+  | 'kodakPortra400'
+  | 'kodakUltramax400'
+  | 'fujiSuperia400'
+  | 'ilfordHp5'
+  | 'cinestill800t'
+  // Legacy v3/v4 aliases retained for saved project compatibility:
+  | 'honey'
+  | 'fern'
+  | 'carbon'
+  | 'cinestill';
+
 export type CanvasFrameStyleId =
   | 'none'
   | 'galleryMat'
@@ -345,7 +359,7 @@ export interface AtmosphereConfig {
 }
 
 export interface FilmStyleConfig extends PosterStyle {
-  cartridge?: 'none' | 'honey' | 'fern' | 'carbon' | 'cinestill';
+  cartridge?: FilmCartridgeId;
   leader?: boolean;
   singleRoll?: boolean;
   canisterPlacement?: 'end' | 'start';

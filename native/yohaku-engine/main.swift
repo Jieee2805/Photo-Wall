@@ -109,6 +109,17 @@ struct YohakuEngineMain {
                 let req = try JSONDecoder().decode(StitchGainMapRequest.self, from: data)
                 try HDRCompositor.stitchGainMap(request: req)
 
+            case "render-prop":
+                guard args.count >= 3 else {
+                    fputs("Usage: yohaku-engine render-prop <reqJsonOrPath>\n", stderr)
+                    exit(1)
+                }
+                let data = try args[2].hasPrefix("{")
+                    ? Data(args[2].utf8)
+                    : Data(contentsOf: URL(fileURLWithPath: args[2]))
+                let req = try JSONDecoder().decode(RenderPropRequest.self, from: data)
+                try PBRStudioRenderer.renderPropToFile(request: req)
+
             default:
                 fputs("Unknown command: \(cmd)\n", stderr)
                 exit(1)

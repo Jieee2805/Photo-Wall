@@ -21,10 +21,12 @@ swiftc -O -whole-module-optimization \
   -framework AVFoundation \
   -framework AppKit \
   -framework Metal \
+  -framework SceneKit \
   -framework UniformTypeIdentifiers \
   "$SRC_DIR/main.swift" \
   "$SRC_DIR/Models.swift" \
   "$SRC_DIR/MotionPhotoParser.swift" \
+  "$SRC_DIR/PBRStudioRenderer.swift" \
   "$SRC_DIR/ProceduralMaterials.swift" \
   "$SRC_DIR/HDRCompositor.swift" \
   "$SRC_DIR/LiveVideoRenderer.swift" \
