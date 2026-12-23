@@ -13,8 +13,8 @@ enum StudioLeftTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .styles: return "样式"
-        case .library: return "图库"
+        case .styles: return "样式模板"
+        case .library: return "照片库"
         }
     }
 }
@@ -28,9 +28,27 @@ enum StudioRightTab: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .layout: return "排版"
-        case .material: return "材质"
+        case .material: return "装裱"
         case .tone: return "调色"
         case .slice: return "切分"
+        }
+    }
+}
+
+enum StudioMaterialSubTab: String, CaseIterable, Identifiable {
+    case wall
+    case frame
+    case fastener
+    case light
+    case map
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .wall: return "展墙"
+        case .frame: return "相框"
+        case .fastener: return "固定物"
+        case .light: return "光与影"
+        case .map: return "地图"
         }
     }
 }
@@ -56,9 +74,34 @@ enum StudioPreviewQuality: String, CaseIterable, Identifiable {
         switch self {
         case .fast: return 480
         case .hd: return 1280
-        case .original: return 1280
+        case .original: return 0 // real source photos
         }
     }
+    var overviewMaxEdge: Double {
+        switch self {
+        case .fast: return 1600.0
+        case .hd: return 2600.0
+        case .original: return 3600.0
+        }
+    }
+}
+
+struct SplitPreviewBuffers {
+    var background: CIImage
+    var photosHDR: CIImage
+    var photosSDR: CIImage
+    var foreground: CIImage
+    var atmosphereShadow: CIImage?
+    var atmosphereLight: CIImage?
+    var topChrome: CIImage
+    var scale: Double
+}
+
+struct ViewportTileBuffer {
+    var hdr: CIImage
+    var sdr: CIImage
+    var logicalRect: CGRect
+    var scale: Double
 }
 
 @Observable
@@ -70,8 +113,10 @@ final class StudioViewModel {
     private let projectStore = ProjectStoreService()
     private var hotReloadWatcher: SharedCoreFileWatcher?
     private var renderTask: Task<Void, Never>?
+    private var viewportTileTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var renderRevision: Int = 0
+    private var tileRevision: Int = 0
     private var isPreviewMode: Bool = false
     private var activeSecurityURL: URL?
 
@@ -85,35 +130,48 @@ final class StudioViewModel {
     var scanError: String?
     var loadedFolderPath: String = ""
 
-    // MARK: - Document & Layout State (Lossless JSON round-trip!)
+    // MARK: - Document & Layout State
     var documentJSON: String = "{}"
     var documentDict: [String: Any] = [:]
     var catalog: CatalogMetadata = .init()
     var placed: [PlacedPhotoModel] = []
     var placedJSON: String = "[]"
     var decorationsJSON: String = "[]"
+    var decorationsSummary: [DecorationSummaryModel] = []
     var exportDims: ExportDimensionsModel?
     var pastDocs: [String] = []
     var futureDocs: [String] = []
 
-    // MARK: - Rendered Metal Preview Buffers
+    // MARK: - Dual-Tier Metal EDR Preview Buffers
+    var splitBuffers: SplitPreviewBuffers?
     var previewHDRImage: CIImage?
     var previewSDRImage: CIImage?
+    var viewportTile: ViewportTileBuffer?
     var previewLogicalSize: CGSize = CGSize(width: 2400, height: 1800)
     var isRenderingPreview: Bool = false
+    var isRenderingTile: Bool = false
     var previewScaleUsed: Double = 0.5
+
+    // MARK: - Live GPU Tone Dragging
+    var isDraggingTone: Bool = false
+    var liveToneJSON: Data = Data("{}".utf8)
 
     // MARK: - UI & Interaction State
     var leftTab: StudioLeftTab = .styles
     var rightTab: StudioRightTab = .layout
+    var materialSubTab: StudioMaterialSubTab = .wall
     var leftOpen: Bool = true
     var rightOpen: Bool = true
     var interactionMode: StudioInteractionMode = .pan
     var cleanPreview: Bool = false
-    var previewQuality: StudioPreviewQuality = .fast
+    var previewQuality: StudioPreviewQuality = .hd
+    var crispMotion: Bool = true
     var trueHdrPreview: Bool = true
     var hdrPassthrough: Bool = false
     var selectedPhotoId: String?
+    var selectedStickerId: String?
+    var lightboxPhotoId: String?
+    var momentsPreviewOpen: Bool = false
     var showExportSheet: Bool = false
     var toastMessage: String?
     var savedProjects: [SavedProjectSummary] = []
@@ -121,19 +179,37 @@ final class StudioViewModel {
     var lastHotReloadDate: Date?
     var engineBootError: String?
 
+    // MARK: - Live Photo Preview State
+    var livePreviewAll: Bool = false
+    var playingLiveIds: Set<String> = []
+    var liveVideoURLCache: [String: URL] = [:]
+    private var inFlightLiveVideos: Set<String> = []
+
     // MARK: - Viewport Transform State
     var zoom: CGFloat = 1.0
     var panOffset: CGSize = .zero
     var fitTrigger: Int = 0
 
-    // MARK: - Export State
+    // MARK: - Library Filter, Sort, Batch & Pagination
+    var libraryFilter: String = "all" // all | hdr | live | hero | landscape | portrait
+    var librarySort: String = "time" // time | hue | name
+    var monthFilter: String = "all"
+    var cameraFilter: String = "all"
+    var batchMode: Bool = false
+    var batchSelectedIds: Set<String> = []
+    var lastLibraryAnchorId: String?
+    var libraryPage: Int = 0
+    let libraryPageSize: Int = 60
+
+    // MARK: - Export & Probe State
     var exportRootURL: URL = ExportService.defaultExportsDirectory
     var exportProgress: ExportProgressModel?
     var isExporting: Bool = false
+    var measureJpegResult: JpegMeasurementModel?
+    var isMeasuringJpeg: Bool = false
 
-    // MARK: - Library Filter
-    var libraryFilter: String = "all" // all | hdr | live
-    var cameraFilter: String = "all"
+    // MARK: - Atlas Proof Cache
+    var atlasProofVersion: Int = 0
 
     // MARK: - Cache Info
     var cacheSizeBytes: Int64 = 0
@@ -154,6 +230,7 @@ final class StudioViewModel {
             self.catalog = try runtime.loadCatalogMetadata()
             let defaultJSON = try runtime.createDefaultDocumentJSON(folderPath: "")
             self.applyRawDocument(defaultJSON, pushHistory: false, rerender: false)
+            self.syncLiveToneJSON()
             self.refreshSavedProjects()
             self.refreshCacheSize()
 
@@ -182,6 +259,7 @@ final class StudioViewModel {
             try runtime.reload(from: url)
             self.catalog = try runtime.loadCatalogMetadata()
             self.lastHotReloadDate = Date()
+            NativeSwatchCache.shared.clearAll()
             self.recomputeLayoutAndRender()
             self.showToast("已热重载共享核心算法 (JSC)")
         } catch {
@@ -191,24 +269,33 @@ final class StudioViewModel {
 
     private static func detectWorkspaceRoots() -> [URL] {
         var roots: [URL] = []
-        // Compile-time source path -> apps/macos/Sources/StudioViewModel.swift -> 3 levels up
         let projectRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // Sources
-            .deletingLastPathComponent() // macos
-            .deletingLastPathComponent() // apps
-            .deletingLastPathComponent() // Photo Wall
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
         roots.append(projectRoot)
         roots.append(URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
         return roots
     }
 
-    // MARK: - Document Helpers (Lossless JSON Dictionary Access)
+    // MARK: - Document Accessors
 
     var docName: String { (documentDict["name"] as? String) ?? "未命名作品" }
     var styleId: String { (documentDict["styleId"] as? String) ?? "photowall" }
     var arrangement: String { (documentDict["arrangement"] as? String) ?? "seasonColorHybrid" }
+    var reverseColor: Bool { (documentDict["reverseColor"] as? Bool) ?? false }
     var seed: Int { (documentDict["seed"] as? NSNumber)?.intValue ?? 2026 }
     var materialRenderMode: String { (documentDict["materialRenderMode"] as? String) ?? "classic2d" }
+    var usePbr3D: Bool { materialRenderMode == "pbr3d" }
+    var heroIds: [String] { (documentDict["heroIds"] as? [String]) ?? [] }
+    var hiddenIds: [String] { (documentDict["hiddenIds"] as? [String]) ?? [] }
+    var hdrEnabled: Bool { boolValue("tone", "hdrEnabled", default: true) }
+    var effectiveHDR: Bool { hdrEnabled && trueHdrPreview && !hdrPassthrough }
+
+    var folderDisplayName: String {
+        loadedFolderPath.isEmpty ? "未载入" : URL(fileURLWithPath: loadedFolderPath).lastPathComponent
+    }
 
     func nestedDict(_ key: String) -> [String: Any] {
         (documentDict[key] as? [String: Any]) ?? [:]
@@ -216,6 +303,10 @@ final class StudioViewModel {
 
     func stringValue(_ section: String, _ key: String, default fallback: String = "") -> String {
         (nestedDict(section)[key] as? String) ?? fallback
+    }
+
+    func optionalStringValue(_ section: String, _ key: String) -> String? {
+        nestedDict(section)[key] as? String
     }
 
     func doubleValue(_ section: String, _ key: String, default fallback: Double = 0) -> Double {
@@ -234,6 +325,19 @@ final class StudioViewModel {
         (nestedDict(section)[key] as? [String]) ?? []
     }
 
+    func doubleArray(_ section: String, _ key: String) -> [Double] {
+        if let arr = nestedDict(section)[key] as? [Double] { return arr }
+        if let arr = nestedDict(section)[key] as? [NSNumber] { return arr.map(\.doubleValue) }
+        return []
+    }
+
+    func syncLiveToneJSON() {
+        let toneDict = nestedDict("tone")
+        if let str = try? JSONHelpers.stringify(toneDict) {
+            liveToneJSON = Data(str.utf8)
+        }
+    }
+
     func mutateDocument(pushHistory: Bool = true, rerender: Bool = true, _ transform: (inout [String: Any]) -> Void) {
         let previous = documentJSON
         var copy = documentDict
@@ -246,25 +350,50 @@ final class StudioViewModel {
         }
         documentDict = copy
         documentJSON = nextJSON
+        measureJpegResult = nil
+        syncLiveToneJSON()
         if rerender {
             recomputeLayoutAndRender()
         }
     }
 
-    func setNestedValue(_ section: String, _ key: String, _ value: Any, pushHistory: Bool = true) {
-        mutateDocument(pushHistory: pushHistory) { doc in
+    func setNestedValue(_ section: String, _ key: String, _ value: Any, pushHistory: Bool = true, rerender: Bool = true) {
+        mutateDocument(pushHistory: pushHistory, rerender: rerender) { doc in
             var sec = (doc[section] as? [String: Any]) ?? [:]
             sec[key] = value
             doc[section] = sec
         }
     }
 
-    func togglePoolItem(_ section: String, _ key: String, item: String) {
+    /// Updates a tone slider with 0ms live GPU redraw during drag and commits full recompute on release.
+    func setToneValueLive(_ key: String, _ value: Any, commit: Bool = false) {
+        var copy = documentDict
+        var tone = (copy["tone"] as? [String: Any]) ?? [:]
+        tone[key] = value
+        copy["tone"] = tone
+        if let nextJSON = try? JSONHelpers.stringify(copy) {
+            documentDict = copy
+            documentJSON = nextJSON
+            syncLiveToneJSON()
+        }
+        if commit {
+            isDraggingTone = false
+            recomputeLayoutAndRender()
+        } else {
+            isDraggingTone = true
+        }
+    }
+
+    func setNestedValueLive(_ section: String, _ key: String, _ value: Any, commit: Bool = false) {
+        setNestedValue(section, key, value, pushHistory: commit, rerender: commit)
+    }
+
+    func togglePoolItem(_ section: String, _ key: String, item: String, allowEmpty: Bool = false) {
         mutateDocument { doc in
             var sec = (doc[section] as? [String: Any]) ?? [:]
             var arr = (sec[key] as? [String]) ?? []
             if let idx = arr.firstIndex(of: item) {
-                if arr.count > 1 { arr.remove(at: idx) }
+                if allowEmpty || arr.count > 1 { arr.remove(at: idx) }
             } else {
                 arr.append(item)
             }
@@ -281,6 +410,7 @@ final class StudioViewModel {
         }
         documentDict = dict
         documentJSON = json
+        syncLiveToneJSON()
         if rerender {
             recomputeLayoutAndRender()
         }
@@ -304,15 +434,37 @@ final class StudioViewModel {
 
     func setStyle(_ newStyleId: String) {
         mutateDocument { $0["styleId"] = newStyleId }
+        viewportTile = nil
+        fitTrigger += 1
     }
 
     func setArrangement(_ mode: String) {
         mutateDocument { $0["arrangement"] = mode }
     }
 
+    func toggleReverseColor() {
+        mutateDocument { doc in
+            doc["reverseColor"] = !((doc["reverseColor"] as? Bool) ?? false)
+        }
+    }
+
     func shuffleSeed() {
         mutateDocument { $0["seed"] = Int.random(in: 1...999_999) }
-        showToast("已随机重排")
+        showToast("已换一版布局")
+    }
+
+    func applyMoodboardPreset(id: String) {
+        guard let coreRuntime else { return }
+        do {
+            let nextJSON = try coreRuntime.applyMoodboardPreset(presetId: id, docJSON: documentJSON)
+            applyRawDocument(nextJSON, pushHistory: true, rerender: true)
+            viewportTile = nil
+            fitTrigger += 1
+            let name = catalog.moodboards.first(where: { $0.id == id })?.name ?? id
+            showToast("已应用策展套装：\(name)")
+        } catch {
+            showToast("套装应用失败: \(error.localizedDescription)")
+        }
     }
 
     func setRatioPreset(id: String, w: Double, h: Double) {
@@ -323,12 +475,13 @@ final class StudioViewModel {
             canvas["aspectHeight"] = h
             doc["canvas"] = canvas
         }
+        viewportTile = nil
         fitTrigger += 1
     }
 
     func setSliceGrid(rows: Int, cols: Int) {
-        let r = max(1, min(6, rows))
-        let c = max(1, min(6, cols))
+        let r = max(1, min(9, rows))
+        let c = max(1, min(9, cols))
         let rCuts = (1..<r).map { Double($0) / Double(r) }
         let cCuts = (1..<c).map { Double($0) / Double(c) }
         mutateDocument { doc in
@@ -343,14 +496,32 @@ final class StudioViewModel {
         }
     }
 
+    func setSliceCut(isRow: Bool, index: Int, value: Double, commit: Bool = true) {
+        let clamped = max(0.05, min(0.95, value))
+        mutateDocument(pushHistory: commit, rerender: false) { doc in
+            var slice = (doc["slice"] as? [String: Any]) ?? [:]
+            let key = isRow ? "rowCuts" : "colCuts"
+            var cuts = (slice[key] as? [Double]) ?? (slice[key] as? [NSNumber])?.map(\.doubleValue) ?? []
+            guard index >= 0 && index < cuts.count else { return }
+            let lo = index > 0 ? cuts[index - 1] + 0.04 : 0.05
+            let hi = index < cuts.count - 1 ? cuts[index + 1] - 0.04 : 0.95
+            cuts[index] = max(lo, min(hi, clamped))
+            slice[key] = cuts
+            doc["slice"] = slice
+        }
+    }
+
+    func currentSlices() -> [SliceRectModel] {
+        guard let coreRuntime, let dims = exportDims else { return [] }
+        let sliceDict = nestedDict("slice")
+        let sliceJSON = (try? JSONHelpers.stringify(sliceDict)) ?? "{\"enabled\":false,\"rows\":1,\"cols\":1,\"rowCuts\":[],\"colCuts\":[],\"overlapPx\":0,\"showGuides\":false}"
+        return (try? coreRuntime.computeSlices(width: dims.canvasWidthPx, height: dims.canvasHeightPx, sliceJSON: sliceJSON)) ?? []
+    }
+
     func toggleHero(photoId: String) {
         mutateDocument { doc in
             var arr = (doc["heroIds"] as? [String]) ?? []
-            if let idx = arr.firstIndex(of: photoId) {
-                arr.remove(at: idx)
-            } else {
-                arr.append(photoId)
-            }
+            if let idx = arr.firstIndex(of: photoId) { arr.remove(at: idx) } else { arr.append(photoId) }
             doc["heroIds"] = arr
         }
     }
@@ -358,12 +529,371 @@ final class StudioViewModel {
     func toggleHidden(photoId: String) {
         mutateDocument { doc in
             var arr = (doc["hiddenIds"] as? [String]) ?? []
-            if let idx = arr.firstIndex(of: photoId) {
-                arr.remove(at: idx)
-            } else {
-                arr.append(photoId)
-            }
+            if let idx = arr.firstIndex(of: photoId) { arr.remove(at: idx) } else { arr.append(photoId) }
             doc["hiddenIds"] = arr
+        }
+    }
+
+    func batchSetHero(_ value: Bool) {
+        guard !batchSelectedIds.isEmpty else { return }
+        mutateDocument { doc in
+            var set = Set((doc["heroIds"] as? [String]) ?? [])
+            if value { set.formUnion(batchSelectedIds) } else { set.subtract(batchSelectedIds) }
+            doc["heroIds"] = Array(set)
+        }
+        showToast(value ? "已设为主角" : "已取消主角")
+    }
+
+    func batchSetHidden(_ value: Bool) {
+        guard !batchSelectedIds.isEmpty else { return }
+        mutateDocument { doc in
+            var set = Set((doc["hiddenIds"] as? [String]) ?? [])
+            if value { set.formUnion(batchSelectedIds) } else { set.subtract(batchSelectedIds) }
+            doc["hiddenIds"] = Array(set)
+        }
+        showToast(value ? "已隐藏所选照片" : "已恢复所选照片")
+    }
+
+    func toggleBatchSelection(photoId: String, extendShift: Bool) {
+        let visible = filteredPhotos.map(\.id)
+        if extendShift, let anchor = lastLibraryAnchorId,
+           let a = visible.firstIndex(of: anchor),
+           let b = visible.firstIndex(of: photoId) {
+            let lo = min(a, b), hi = max(a, b)
+            batchSelectedIds.formUnion(visible[lo...hi])
+        } else if batchSelectedIds.contains(photoId) {
+            batchSelectedIds.remove(photoId)
+        } else {
+            batchSelectedIds.insert(photoId)
+        }
+        lastLibraryAnchorId = photoId
+    }
+
+    func batchSelectAllVisible() {
+        batchSelectedIds = Set(filteredPhotos.map(\.id))
+    }
+
+    // MARK: - Per-Photo Overrides, Swap & Z-Order
+
+    func overrideDict(for photoId: String) -> [String: Any] {
+        let all = nestedDict("overrides")
+        return (all[photoId] as? [String: Any]) ?? [:]
+    }
+
+    func updatePhotoOverride(id: String, changes: [String: Any?], pushHistory: Bool = true, rerender: Bool = true) {
+        mutateDocument(pushHistory: pushHistory, rerender: rerender) { doc in
+            var all = (doc["overrides"] as? [String: Any]) ?? [:]
+            var entry = (all[id] as? [String: Any]) ?? [:]
+            for (k, v) in changes {
+                if let val = v { entry[k] = val } else { entry.removeValue(forKey: k) }
+            }
+            if entry.isEmpty { all.removeValue(forKey: id) } else { all[id] = entry }
+            doc["overrides"] = all
+        }
+    }
+
+    func resetPhotoOverride(id: String) {
+        mutateDocument { doc in
+            var all = (doc["overrides"] as? [String: Any]) ?? [:]
+            all.removeValue(forKey: id)
+            doc["overrides"] = all
+        }
+        showToast("已重置该照片微调")
+    }
+
+    func resetAllOverrides() {
+        mutateDocument { $0["overrides"] = [:] }
+        showToast("已重置全部单张微调")
+    }
+
+    func localGradeDict(for photoId: String) -> [String: Double] {
+        let locals = (nestedDict("tone")["locals"] as? [String: Any]) ?? [:]
+        guard let raw = locals[photoId] as? [String: Any] else { return [:] }
+        var out: [String: Double] = [:]
+        for (k, v) in raw {
+            if let num = v as? NSNumber { out[k] = num.doubleValue }
+        }
+        return out
+    }
+
+    func updateLocalGrade(photoId: String, key: String, value: Double, commit: Bool = false) {
+        var copy = documentDict
+        var tone = (copy["tone"] as? [String: Any]) ?? [:]
+        var locals = (tone["locals"] as? [String: Any]) ?? [:]
+        var entry = (locals[photoId] as? [String: Any]) ?? [:]
+        if abs(value) < 0.001 { entry.removeValue(forKey: key) } else { entry[key] = value }
+        if entry.isEmpty { locals.removeValue(forKey: photoId) } else { locals[photoId] = entry }
+        tone["locals"] = locals
+        copy["tone"] = tone
+        if let nextJSON = try? JSONHelpers.stringify(copy) {
+            documentDict = copy
+            documentJSON = nextJSON
+            syncLiveToneJSON()
+        }
+        if commit { recomputeLayoutAndRender() }
+    }
+
+    func resetLocalGrade(photoId: String) {
+        mutateDocument { doc in
+            var tone = (doc["tone"] as? [String: Any]) ?? [:]
+            var locals = (tone["locals"] as? [String: Any]) ?? [:]
+            locals.removeValue(forKey: photoId)
+            tone["locals"] = locals
+            doc["tone"] = tone
+        }
+    }
+
+    func swapSlots(idA: String, idB: String) {
+        guard idA != idB else { return }
+        mutateDocument { doc in
+            var order = (doc["photoOrder"] as? [String]) ?? []
+            if order.isEmpty { order = photos.map(\.id) }
+            guard let ia = order.firstIndex(of: idA), let ib = order.firstIndex(of: idB) else { return }
+            order.swapAt(ia, ib)
+            doc["photoOrder"] = order
+        }
+        showToast("已交换照片位置")
+    }
+
+    func bringToFront(id: String) {
+        let maxZ = placed.map(\.zIndex).max() ?? 0
+        updatePhotoOverride(id: id, changes: ["zIndex": maxZ + 1])
+    }
+
+    func sendToBack(id: String) {
+        let minZ = placed.map(\.zIndex).min() ?? 0
+        updatePhotoOverride(id: id, changes: ["zIndex": minZ - 1])
+    }
+
+    // MARK: - Stickers CRUD
+
+    var stickersArray: [[String: Any]] {
+        (documentDict["stickers"] as? [[String: Any]]) ?? []
+    }
+
+    func addSticker(from template: StickerTemplateMetaModel) {
+        let id = "stk_\(UUID().uuidString.prefix(8))"
+        let lw = Double(previewLogicalSize.width)
+        let lh = Double(previewLogicalSize.height)
+        let w = lw * (template.widthRatio ?? 0.16)
+        let h = lh * (template.heightRatio ?? 0.10)
+        let z = (stickersArray.compactMap { ($0["zIndex"] as? NSNumber)?.intValue }.max() ?? 100) + 1
+        let item: [String: Any] = [
+            "id": id,
+            "kind": template.kind,
+            "variant": template.variant ?? template.id,
+            "x": lw * 0.5 + Double.random(in: -lw * 0.08...lw * 0.08),
+            "y": lh * 0.5 + Double.random(in: -lh * 0.08...lh * 0.08),
+            "width": w,
+            "height": h,
+            "rotation": Double.random(in: -6...6),
+            "zIndex": z,
+            "title": template.title ?? template.label,
+            "subtitle": template.subtitle ?? "",
+            "body": template.body ?? "",
+            "paperColor": template.paperColor ?? "#FCF9F2",
+            "inkColor": template.inkColor ?? "#2B2825",
+            "accentColor": template.accentColor ?? "#4A6274",
+            "opacity": 1.0,
+        ]
+        mutateDocument { doc in
+            var arr = (doc["stickers"] as? [[String: Any]]) ?? []
+            arr.append(item)
+            doc["stickers"] = arr
+        }
+        selectedStickerId = id
+        selectedPhotoId = nil
+        showToast("已添加贴纸：\(template.label)")
+    }
+
+    func updateSticker(id: String, changes: [String: Any], pushHistory: Bool = true, rerender: Bool = true) {
+        mutateDocument(pushHistory: pushHistory, rerender: rerender) { doc in
+            var arr = (doc["stickers"] as? [[String: Any]]) ?? []
+            guard let idx = arr.firstIndex(where: { ($0["id"] as? String) == id }) else { return }
+            for (k, v) in changes { arr[idx][k] = v }
+            doc["stickers"] = arr
+        }
+    }
+
+    func deleteSticker(id: String) {
+        mutateDocument { doc in
+            var arr = (doc["stickers"] as? [[String: Any]]) ?? []
+            arr.removeAll { ($0["id"] as? String) == id }
+            doc["stickers"] = arr
+        }
+        if selectedStickerId == id { selectedStickerId = nil }
+    }
+
+    func duplicateSticker(id: String) {
+        guard let orig = stickersArray.first(where: { ($0["id"] as? String) == id }) else { return }
+        var copy = orig
+        let newId = "stk_\(UUID().uuidString.prefix(8))"
+        copy["id"] = newId
+        copy["x"] = ((orig["x"] as? NSNumber)?.doubleValue ?? 0) + 60
+        copy["y"] = ((orig["y"] as? NSNumber)?.doubleValue ?? 0) + 60
+        copy["zIndex"] = (stickersArray.compactMap { ($0["zIndex"] as? NSNumber)?.intValue }.max() ?? 100) + 1
+        mutateDocument { doc in
+            var arr = (doc["stickers"] as? [[String: Any]]) ?? []
+            arr.append(copy)
+            doc["stickers"] = arr
+        }
+        selectedStickerId = newId
+    }
+
+    func bringStickerToFront(id: String) {
+        let maxZ = (stickersArray.compactMap { ($0["zIndex"] as? NSNumber)?.intValue }.max() ?? 100) + 1
+        updateSticker(id: id, changes: ["zIndex": maxZ])
+    }
+
+    // MARK: - Tone / Atlas / Poster / Export Bridge Queries
+
+    var planGradesSummary: PlanGradesSummary {
+        guard let coreRuntime else { return .init() }
+        let toneJSON = (try? JSONHelpers.stringify(nestedDict("tone"))) ?? "{}"
+        return (try? coreRuntime.planGrades(toneJSON: toneJSON, photos: photos)) ?? .init()
+    }
+
+    func atlasSectionKey() -> String {
+        styleId == "gallery" ? "gallery" : "photowall"
+    }
+
+    func atlasDict() -> [String: Any] {
+        (nestedDict(atlasSectionKey())["atlas"] as? [String: Any]) ?? [:]
+    }
+
+    func setAtlasValue(_ key: String, _ value: Any?) {
+        mutateDocument { doc in
+            let secKey = (doc["styleId"] as? String) == "gallery" ? "gallery" : "photowall"
+            var sec = (doc[secKey] as? [String: Any]) ?? [:]
+            var atlas = (sec["atlas"] as? [String: Any]) ?? [:]
+            if let value { atlas[key] = value } else { atlas.removeValue(forKey: key) }
+            sec["atlas"] = atlas
+            doc[secKey] = sec
+        }
+        atlasProofVersion += 1
+    }
+
+    var atlasPlaceNamesResult: AtlasPlaceNamesResult {
+        guard let coreRuntime else { return .init() }
+        let atlasJSON = (try? JSONHelpers.stringify(atlasDict())) ?? "{}"
+        return (try? coreRuntime.atlasPlaceNames(photos: photos, atlasJSON: atlasJSON)) ?? .init()
+    }
+
+    func atlasMapPick(normX: Double, normY: Double) -> GpsCoordModel? {
+        guard let coreRuntime else { return nil }
+        let lw = Double(previewLogicalSize.width)
+        let lh = Double(previewLogicalSize.height)
+        let atlasJSON = (try? JSONHelpers.stringify(atlasDict())) ?? "{}"
+        return try? coreRuntime.atlasMapPick(photos: photos, atlasJSON: atlasJSON, width: lw, height: lh, x: normX * lw, y: normY * lh)
+    }
+
+    func refreshAtlasProof(outputWidth: Int = 720) -> NSImage? {
+        guard let coreRuntime else { return nil }
+        let atlasJSON = (try? JSONHelpers.stringify(atlasDict())) ?? "{}"
+        let lw = Double(previewLogicalSize.width)
+        let lh = Double(previewLogicalSize.height)
+        let isWall = styleId != "gallery"
+        let key = "\(styleId)|\(photos.count)|\(atlasJSON)|\(atlasProofVersion)|\(Int(lw))x\(Int(lh))"
+        if let hit = NativeSwatchCache.shared.cachedAtlasProof(key: key) { return hit }
+        if let marksStr = try? coreRuntime.atlasArtJSON(atlasJSON: atlasJSON, width: lw, height: lh, photos: photos, wall: isWall) {
+            NativeSwatchCache.shared.loadAtlasProof(
+                key: key,
+                marksJSON: Data(marksStr.utf8),
+                logicalWidth: lw,
+                logicalHeight: lh,
+                outputWidth: outputWidth
+            )
+        }
+        return nil
+    }
+
+    func minPhotosForDigits(_ digits: String) -> Int {
+        coreRuntime?.minPhotosForDigits(digits) ?? 0
+    }
+
+    func exportSizeEstimates(slices: [SliceRectModel], settings: [String: Any]) -> [ExportSizeEstimateModel] {
+        guard let coreRuntime else { return [] }
+        let json = (try? JSONHelpers.stringify(settings)) ?? "{}"
+        return (try? coreRuntime.exportSizes(slices: slices, settingsJSON: json)) ?? []
+    }
+
+    func runMeasureJpeg(quality: Double) {
+        guard let exportService, !photos.isEmpty else { return }
+        isMeasuringJpeg = true
+        let docSnapshot = documentJSON
+        let photosSnapshot = photos
+        let layoutSnapshot = LayoutResultRaw(
+            placed: placed,
+            placedJSON: placedJSON,
+            decorationsJSON: decorationsJSON,
+            logicalWidth: Double(previewLogicalSize.width),
+            logicalHeight: Double(previewLogicalSize.height)
+        )
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await exportService.measureJpeg(
+                    docJSON: docSnapshot,
+                    photos: photosSnapshot,
+                    layout: layoutSnapshot,
+                    jpegQuality: quality
+                )
+                self.measureJpegResult = res
+                self.isMeasuringJpeg = false
+                self.showToast(String(format: "实测 HDR %.1f MB · SDR %.1f MB", res.hdr, res.sdr))
+            } catch {
+                self.isMeasuringJpeg = false
+                self.showToast("试编码失败: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func availableSystemFontFamilies() -> [String] {
+        NSFontManager.shared.availableFontFamilies.sorted()
+    }
+
+    // MARK: - Live Photo Playback
+
+    func togglePlayLive(photoId: String) {
+        if playingLiveIds.contains(photoId) {
+            playingLiveIds.remove(photoId)
+        } else {
+            playingLiveIds.insert(photoId)
+            if let asset = photos.first(where: { $0.id == photoId }) {
+                ensurePreviewVideo(for: asset)
+            }
+        }
+    }
+
+    func toggleLivePreviewAll() {
+        livePreviewAll.toggle()
+        if livePreviewAll {
+            let candidates = placed.filter { p in
+                !p.hidden && (photos.first(where: { $0.id == p.photoId })?.isLive == true)
+            }.prefix(16)
+            for item in candidates {
+                playingLiveIds.insert(item.photoId)
+                if let asset = photos.first(where: { $0.id == item.photoId }) {
+                    ensurePreviewVideo(for: asset)
+                }
+            }
+            showToast("实况预览已开启（最多同时 16 路）")
+        } else {
+            playingLiveIds.removeAll()
+            showToast("实况预览已暂停")
+        }
+    }
+
+    func ensurePreviewVideo(for asset: PhotoAssetModel) {
+        guard asset.isLive, liveVideoURLCache[asset.id] == nil, !inFlightLiveVideos.contains(asset.id), let libraryService else { return }
+        inFlightLiveVideos.insert(asset.id)
+        Task { [weak self] in
+            defer { Task { @MainActor in self?.inFlightLiveVideos.remove(asset.id) } }
+            if let url = try? await libraryService.previewVideoURL(for: asset) {
+                await MainActor.run {
+                    self?.liveVideoURLCache[asset.id] = url
+                }
+            }
         }
     }
 
@@ -436,16 +966,19 @@ final class StudioViewModel {
                         self.scanProgressText = msg
                     }
                 }
+                YohakuEngineAPI.clearPreviewImageCache()
+                NativeSwatchCache.shared.invalidateToneSwatches()
                 self.photos = scanned
                 self.stats = LibraryStatsModel.compute(from: scanned)
                 self.loadedFolderPath = url.path
                 self.isScanning = false
+                self.libraryPage = 0
                 self.mutateDocument(pushHistory: false) { $0["folderPath"] = url.path }
+                self.viewportTile = nil
                 self.fitTrigger += 1
                 self.refreshCacheSize()
                 self.showToast("已载入 \(scanned.count) 张照片（HDR \(self.stats.hdrCount) · 实况 \(self.stats.liveCount)）")
 
-                // Background prewarm 480px HDR Gain Map thumbnails for snappy EDR preview
                 let hdrItems = scanned.filter(\.isHDR)
                 if !hdrItems.isEmpty {
                     Task {
@@ -466,15 +999,46 @@ final class StudioViewModel {
         }
     }
 
-    // MARK: - Filtered Library
+    // MARK: - Filtered & Sorted Library
+
+    var availableMonths: [String] {
+        var set = Set<String>()
+        for p in photos {
+            if let dt = p.dateTaken, dt.count >= 7 {
+                let prefix = String(dt.prefix(7)).replacingOccurrences(of: ":", with: "-")
+                set.insert(prefix)
+            }
+        }
+        return set.sorted()
+    }
 
     var filteredPhotos: [PhotoAssetModel] {
-        photos.filter { p in
-            if libraryFilter == "hdr" && !p.isHDR { return false }
-            if libraryFilter == "live" && !p.isLive { return false }
+        let heroes = Set(heroIds)
+        var list = photos.filter { p in
+            switch libraryFilter {
+            case "hdr": if !p.isHDR { return false }
+            case "live": if !p.isLive { return false }
+            case "hero": if !heroes.contains(p.id) { return false }
+            case "landscape": if p.aspect < 1.0 { return false }
+            case "portrait": if p.aspect >= 1.0 { return false }
+            default: break
+            }
             if cameraFilter != "all" && p.cameraModel != cameraFilter { return false }
+            if monthFilter != "all" {
+                let m = p.dateTaken.map { String($0.prefix(7)).replacingOccurrences(of: ":", with: "-") } ?? ""
+                if m != monthFilter { return false }
+            }
             return true
         }
+        switch librarySort {
+        case "hue":
+            list.sort { $0.oklch.h < $1.oklch.h }
+        case "name":
+            list.sort { $0.fileName.localizedStandardCompare($1.fileName) == .orderedAscending }
+        default:
+            list.sort { ($0.timestampMs ?? 0) < ($1.timestampMs ?? 0) }
+        }
+        return list
     }
 
     func thumbnail320URL(for photoId: String) -> URL? {
@@ -487,7 +1051,11 @@ final class StudioViewModel {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    // MARK: - Layout + Metal HDR Preview Pipeline
+    func thumbnailURLAsync(for asset: PhotoAssetModel, maxEdge: Int, wantHDR: Bool) async -> URL? {
+        try? await libraryService?.thumbnailURL(for: asset, maxEdge: maxEdge, wantHDR: wantHDR)
+    }
+
+    // MARK: - Dual-Tier Metal EDR Preview Pipeline
 
     func recomputeLayoutAndRender() {
         guard !isPreviewMode, let coreRuntime else { return }
@@ -496,8 +1064,15 @@ final class StudioViewModel {
             self.placed = layout.placed
             self.placedJSON = layout.placedJSON
             self.decorationsJSON = layout.decorationsJSON
+            if let data = layout.decorationsJSON.data(using: .utf8),
+               let summary = try? JSONDecoder().decode([DecorationSummaryModel].self, from: data) {
+                self.decorationsSummary = summary
+            } else {
+                self.decorationsSummary = []
+            }
             self.previewLogicalSize = CGSize(width: layout.logicalWidth, height: layout.logicalHeight)
             self.exportDims = try? coreRuntime.computeExportDimensions(docJSON: documentJSON, placedJSON: layout.placedJSON)
+            self.viewportTile = nil
             scheduleMetalPreviewRender(layout: layout)
         } catch {
             showToast("布局计算失败: \(error.localizedDescription)")
@@ -512,22 +1087,23 @@ final class StudioViewModel {
 
         let docDictSnapshot = documentDict
         let photosSnapshot = photos
-        let hdrEnabled = trueHdrPreview && !hdrPassthrough
+        let hdrOn = hdrEnabled
         let preferEdge = previewQuality.preferredEdge
         let longLogical = max(layout.logicalWidth, layout.logicalHeight)
-        let targetMaxEdge: Double = (previewQuality == .fast) ? 1400.0 : 2000.0
-        let scale = max(0.15, min(1.0, targetMaxEdge / max(1.0, longLogical)))
+        let targetMaxEdge = previewQuality.overviewMaxEdge
+        let scale = max(0.18, min(1.0, targetMaxEdge / max(1.0, longLogical)))
         let tileW = max(1, Int(round(layout.logicalWidth * scale)))
         let tileH = max(1, Int(round(layout.logicalHeight * scale)))
 
         isRenderingPreview = true
 
         renderTask = Task { [weak self] in
-            // Light debounce so dragging sliders feels silky without stalling GPU
-            try? await Task.sleep(for: .milliseconds(90))
+            try? await Task.sleep(for: .milliseconds(45))
             guard !Task.isCancelled else { return }
 
-            let overrides = await libraryService.existingPreviewPathMap(for: photosSnapshot, preferEdge: preferEdge)
+            let overrides: [String: String] = preferEdge > 0
+                ? await libraryService.existingPreviewPathMap(for: photosSnapshot, preferEdge: preferEdge)
+                : [:]
             guard !Task.isCancelled else { return }
 
             do {
@@ -536,7 +1112,7 @@ final class StudioViewModel {
                 let placedObj = try JSONSerialization.jsonObject(with: Data(layout.placedJSON.utf8))
                 let decorObj = try JSONSerialization.jsonObject(with: Data(layout.decorationsJSON.utf8))
 
-                let params: [String: Any] = [
+                var params: [String: Any] = [
                     "request": [
                         "document": docDictSnapshot,
                         "photos": photosObj,
@@ -554,17 +1130,19 @@ final class StudioViewModel {
                     "tileRect": ["x": 0, "y": 0, "width": tileW, "height": tileH],
                     "outputPath": "/tmp/yohaku_preview_unused.jpg",
                     "format": "uhdr-jpeg",
-                    "useHDR": hdrEnabled,
-                    "assetPathOverrides": overrides,
+                    "useHDR": hdrOn,
                 ]
+                if !overrides.isEmpty { params["assetPathOverrides"] = overrides }
                 let manifestJSON = try coreRuntime.buildSceneManifestJSON(paramsJSON: JSONHelpers.stringify(params))
                 let manifestData = Data(manifestJSON.utf8)
 
-                let rendered = try await Self.renderOnBackgroundPool(manifestData: manifestData)
+                let needSplit = (self?.rightTab == .tone)
+                let rendered = try await Self.renderOnBackgroundPool(manifestData: manifestData, scale: scale, includeSplit: needSplit)
                 guard !Task.isCancelled else { return }
 
                 await MainActor.run {
                     guard let self, self.renderRevision == rev else { return }
+                    if let split = rendered.split { self.splitBuffers = split }
                     self.previewHDRImage = rendered.hdr
                     self.previewSDRImage = rendered.sdr
                     self.previewScaleUsed = scale
@@ -579,24 +1157,143 @@ final class StudioViewModel {
         }
     }
 
+    func ensureSplitBuffersForTone() {
+        if splitBuffers != nil || isPreviewMode || photos.isEmpty { return }
+        recomputeLayoutAndRender()
+    }
+
     @concurrent
-    private static func renderOnBackgroundPool(manifestData: Data) async throws -> (hdr: CIImage, sdr: CIImage) {
-        let layers = try YohakuEngineAPI.renderPreviewLayers(manifestJSON: manifestData)
-        // Materialize into compact textures off main actor so interactive MTKView pan/zoom runs at 120Hz!
+    private static func renderOnBackgroundPool(
+        manifestData: Data,
+        scale: Double,
+        includeSplit: Bool
+    ) async throws -> (split: SplitPreviewBuffers?, hdr: CIImage, sdr: CIImage) {
+        let full = try YohakuEngineAPI.renderPreviewLayers(manifestJSON: manifestData, useImageCache: true)
         let ctx = YohakuEngineAPI.sharedCIContext
-        let bounds = layers.sdr.extent
-        let sdrOut: CIImage
-        let hdrOut: CIImage
-        if let sCG = ctx.createCGImage(layers.sdr, from: bounds, format: .RGBA8, colorSpace: YohakuEngineAPI.displayP3) {
-            sdrOut = CIImage(cgImage: sCG)
-        } else {
-            sdrOut = layers.sdr
+        let bounds = full.sdr.extent
+
+        func flatSDR(_ ci: CIImage) -> CIImage {
+            if let cg = ctx.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: YohakuEngineAPI.displayP3) {
+                return CIImage(cgImage: cg)
+            }
+            return ci
         }
-        if let hCG = ctx.createCGImage(layers.hdr, from: bounds, format: .RGBAh, colorSpace: YohakuEngineAPI.extendedLinearDisplayP3) {
-            hdrOut = CIImage(cgImage: hCG)
-        } else {
-            hdrOut = layers.hdr
+        func flatHDR(_ ci: CIImage) -> CIImage {
+            if let cg = ctx.createCGImage(ci, from: ci.extent, format: .RGBAh, colorSpace: YohakuEngineAPI.extendedLinearDisplayP3) {
+                return CIImage(cgImage: cg)
+            }
+            return ci
         }
+
+        var buf: SplitPreviewBuffers?
+        if includeSplit {
+            let split = try YohakuEngineAPI.renderSplitPreviewLayers(manifestJSON: manifestData, useImageCache: true)
+            buf = SplitPreviewBuffers(
+                background: flatSDR(split.background),
+                photosHDR: flatHDR(split.photosHDR),
+                photosSDR: flatSDR(split.photosSDR),
+                foreground: flatSDR(split.foreground),
+                atmosphereShadow: split.atmosphereShadow.map { flatSDR($0) },
+                atmosphereLight: split.atmosphereLight.map { flatSDR($0) },
+                topChrome: flatSDR(split.topChrome),
+                scale: scale
+            )
+        }
+        let sdrOut = ctx.createCGImage(full.sdr, from: bounds, format: .RGBA8, colorSpace: YohakuEngineAPI.displayP3).map { CIImage(cgImage: $0) } ?? full.sdr
+        let hdrOut = ctx.createCGImage(full.hdr, from: bounds, format: .RGBAh, colorSpace: YohakuEngineAPI.extendedLinearDisplayP3).map { CIImage(cgImage: $0) } ?? full.hdr
+        return (buf, hdrOut, sdrOut)
+    }
+
+    /// Viewport-culled crisp Retina tile rendered using REAL full-resolution source photos when zoomed in.
+    func requestViewportTile(logicalRect: CGRect, targetScale: Double) {
+        guard !isPreviewMode, let coreRuntime, !photos.isEmpty else { return }
+        let clampedRect = logicalRect.intersection(CGRect(origin: .zero, size: previewLogicalSize))
+        guard clampedRect.width >= 20, clampedRect.height >= 20 else { return }
+        let tileScale = max(previewScaleUsed, min(2.0, targetScale))
+        if let existing = viewportTile,
+           existing.logicalRect.contains(clampedRect.insetBy(dx: 8, dy: 8)),
+           abs(existing.scale - tileScale) < 0.08 {
+            return
+        }
+
+        tileRevision += 1
+        let rev = tileRevision
+        viewportTileTask?.cancel()
+
+        let docDictSnapshot = documentDict
+        let photosSnapshot = photos
+        let placedStr = placedJSON
+        let decorStr = decorationsJSON
+        let hdrOn = hdrEnabled
+
+        let tx = max(0, Int(floor(clampedRect.minX * tileScale)))
+        let ty = max(0, Int(floor(clampedRect.minY * tileScale)))
+        let tw = max(1, min(3200, Int(ceil(clampedRect.width * tileScale))))
+        let th = max(1, min(3200, Int(ceil(clampedRect.height * tileScale))))
+        let actualLogical = CGRect(
+            x: Double(tx) / tileScale,
+            y: Double(ty) / tileScale,
+            width: Double(tw) / tileScale,
+            height: Double(th) / tileScale
+        )
+
+        isRenderingTile = true
+        viewportTileTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled else { return }
+            do {
+                let photosObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photosSnapshot))
+                let placedObj = try JSONSerialization.jsonObject(with: Data(placedStr.utf8))
+                let decorObj = try JSONSerialization.jsonObject(with: Data(decorStr.utf8))
+                let params: [String: Any] = [
+                    "request": [
+                        "document": docDictSnapshot,
+                        "photos": photosObj,
+                        "placed": placedObj,
+                        "decorations": decorObj,
+                        "staticFormats": ["uhdr-jpeg"],
+                        "liveFormats": [],
+                        "jpegQuality": 0.92,
+                        "videoMaxEdgePx": 1080,
+                        "videoDurationSec": 3.0,
+                        "videoChoreography": "wave",
+                        "videoTransfer": "pq",
+                    ],
+                    "exportScale": tileScale,
+                    "tileRect": ["x": tx, "y": ty, "width": tw, "height": th],
+                    "outputPath": "/tmp/yohaku_tile_unused.jpg",
+                    "format": "uhdr-jpeg",
+                    "useHDR": hdrOn,
+                ]
+                let manifestJSON = try coreRuntime.buildSceneManifestJSON(paramsJSON: JSONHelpers.stringify(params))
+                let rendered = try await Self.renderTileOnBackgroundPool(manifestData: Data(manifestJSON.utf8))
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self, self.tileRevision == rev else { return }
+                    self.viewportTile = ViewportTileBuffer(
+                        hdr: rendered.hdr,
+                        sdr: rendered.sdr,
+                        logicalRect: actualLogical,
+                        scale: tileScale
+                    )
+                    self.isRenderingTile = false
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.tileRevision == rev else { return }
+                    self.isRenderingTile = false
+                }
+            }
+        }
+    }
+
+    @concurrent
+    private static func renderTileOnBackgroundPool(manifestData: Data) async throws -> (hdr: CIImage, sdr: CIImage) {
+        let full = try YohakuEngineAPI.renderPreviewLayers(manifestJSON: manifestData, useImageCache: true)
+        let ctx = YohakuEngineAPI.sharedCIContext
+        let bounds = full.sdr.extent
+        let sdrOut = ctx.createCGImage(full.sdr, from: bounds, format: .RGBA8, colorSpace: YohakuEngineAPI.displayP3).map { CIImage(cgImage: $0) } ?? full.sdr
+        let hdrOut = ctx.createCGImage(full.hdr, from: bounds, format: .RGBAh, colorSpace: YohakuEngineAPI.extendedLinearDisplayP3).map { CIImage(cgImage: $0) } ?? full.hdr
         return (hdrOut, sdrOut)
     }
 
@@ -662,7 +1359,7 @@ final class StudioViewModel {
     // MARK: - Export
 
     func startExport(options: ExportOptionsModel) {
-        guard let exportService, let coreRuntime, !photos.isEmpty else {
+        guard let exportService, !photos.isEmpty else {
             showToast("请先载入照片后再导出")
             return
         }
@@ -687,7 +1384,6 @@ final class StudioViewModel {
             logicalWidth: Double(previewLogicalSize.width),
             logicalHeight: Double(previewLogicalSize.height)
         )
-        _ = coreRuntime
 
         Task { [weak self] in
             guard let self else { return }
@@ -721,8 +1417,7 @@ final class StudioViewModel {
     }
 
     func revealInFinder(path: String) {
-        let url = URL(fileURLWithPath: path)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
     func importLivePhotoToPhotos(livpPath: String) {
@@ -759,6 +1454,8 @@ final class StudioViewModel {
         guard let libraryService else { return }
         Task { [weak self] in
             try? await libraryService.clearCache()
+            YohakuEngineAPI.clearPreviewImageCache()
+            NativeSwatchCache.shared.clearAll()
             await MainActor.run {
                 self?.cacheSizeBytes = 0
                 self?.showToast("已清理本地缩略图与校样缓存")

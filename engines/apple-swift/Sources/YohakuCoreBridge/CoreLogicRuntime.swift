@@ -179,6 +179,51 @@ public final class CoreLogicRuntime: @unchecked Sendable {
         let h = (dict["vidH"] as? NSNumber)?.intValue ?? height
         return (w, h)
     }
+
+    public func applyMoodboardPreset(presetId: String, docJSON: String) throws -> String {
+        try invokeString("applyMoodboardPresetJSON", args: [presetId, docJSON])
+    }
+
+    public func retainCropsJSON(docJSON: String) throws -> String {
+        try invokeString("retainCropsJSON", args: [docJSON])
+    }
+
+    public func planGrades(toneJSON: String, photos: [PhotoAssetModel]) throws -> PlanGradesSummary {
+        let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        let json = try invokeString("planGradesJSON", args: [toneJSON, photosJSON])
+        return try JSONDecoder().decode(PlanGradesSummary.self, from: Data(json.utf8))
+    }
+
+    public func atlasArtJSON(atlasJSON: String, width: Double, height: Double, photos: [PhotoAssetModel], wall: Bool) throws -> String {
+        let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        return try invokeString("atlasArtJSON", args: [atlasJSON, width, height, photosJSON, wall])
+    }
+
+    public func atlasMapPick(photos: [PhotoAssetModel], atlasJSON: String, width: Double, height: Double, x: Double, y: Double) throws -> GpsCoordModel? {
+        let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        let json = try invokeString("atlasMapPickJSON", args: [photosJSON, atlasJSON, width, height, x, y])
+        if json == "null" { return nil }
+        return try JSONDecoder().decode(GpsCoordModel.self, from: Data(json.utf8))
+    }
+
+    public func atlasPlaceNames(photos: [PhotoAssetModel], atlasJSON: String) throws -> AtlasPlaceNamesResult {
+        let photosJSON = String(decoding: try JSONEncoder().encode(photos), as: UTF8.self)
+        let json = try invokeString("atlasPlaceNamesJSON", args: [photosJSON, atlasJSON])
+        return try JSONDecoder().decode(AtlasPlaceNamesResult.self, from: Data(json.utf8))
+    }
+
+    public func exportSizes(slices: [SliceRectModel], settingsJSON: String) throws -> [ExportSizeEstimateModel] {
+        let slicesJSON = String(decoding: try JSONEncoder().encode(slices), as: UTF8.self)
+        let json = try invokeString("exportSizesJSON", args: [slicesJSON, settingsJSON])
+        return try JSONDecoder().decode([ExportSizeEstimateModel].self, from: Data(json.utf8))
+    }
+
+    public func minPhotosForDigits(_ digits: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let v = coreObject.invokeMethod("minPhotosForDigits", withArguments: [digits]) else { return 0 }
+        return Int(v.toInt32())
+    }
 }
 
 /// Watches `yohaku-core-logic.js`'s parent directory so atomic Vite rebuilds trigger instant JSC hot reload.

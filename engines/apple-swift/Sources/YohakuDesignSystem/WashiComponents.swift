@@ -1,6 +1,15 @@
 import SwiftUI
 
-public struct WashiSectionCard<Content: View>: View {
+public typealias WashiSectionCard = StudioSectionCard
+public typealias WashiSliderRow = StudioSliderRow
+public typealias WashiSegmentedOption = StudioSegmentedOption
+public typealias WashiSegmentedControl = StudioSegmentedControl
+public typealias WashiColorSwatchItem = StudioColorSwatchItem
+public typealias WashiColorSwatchRow = StudioColorSwatchRow
+public typealias WashiPillBadge = StudioPillBadge
+public typealias WashiIconButton = StudioIconButton
+
+public struct StudioSectionCard<Content: View>: View {
     public let title: String
     public var subtitle: String?
     @ViewBuilder public let content: () -> Content
@@ -16,36 +25,76 @@ public struct WashiSectionCard<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(YohakuTheme.inkPrimary)
-                Spacer()
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 10))
-                        .foregroundStyle(YohakuTheme.inkMuted)
+        VStack(alignment: .leading, spacing: 9) {
+            if !title.isEmpty || (subtitle != nil && !(subtitle!.isEmpty)) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
+                        .font(YohakuTheme.sectionTitleFont)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             content()
         }
-        .padding(12)
-        .background(YohakuTheme.paperSurface)
-        .clipShape(RoundedRectangle(cornerRadius: YohakuTheme.radiusMedium, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: YohakuTheme.radiusMedium, style: .continuous)
-                .stroke(YohakuTheme.hairline, lineWidth: 1)
-        )
+        .padding(11)
+        .yohakuCardSurface()
     }
 }
 
-public struct WashiSliderRow: View {
+public struct StudioAccordion<Content: View>: View {
+    public let title: String
+    public var badge: String?
+    @State private var isExpanded: Bool
+    @ViewBuilder public let content: () -> Content
+
+    public init(
+        _ title: String,
+        badge: String? = nil,
+        initiallyExpanded: Bool = false,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.badge = badge
+        self._isExpanded = State(initialValue: initiallyExpanded)
+        self.content = content
+    }
+
+    public var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                content()
+            }
+            .padding(.top, 8)
+        } label: {
+            HStack {
+                Text(title)
+                    .font(YohakuTheme.sectionTitleFont)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if let badge, !badge.isEmpty {
+                    Text(badge)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(11)
+        .yohakuCardSurface()
+    }
+}
+
+public struct StudioSliderRow: View {
     public let label: String
     @Binding public var value: Double
     public let range: ClosedRange<Double>
     public var step: Double?
     public var valueText: (Double) -> String
+    public var onEditingChange: ((Bool) -> Void)?
     public var onCommit: (() -> Void)?
 
     public init(
@@ -54,6 +103,7 @@ public struct WashiSliderRow: View {
         in range: ClosedRange<Double>,
         step: Double? = nil,
         valueText: @escaping (Double) -> String = { String(format: "%.2f", $0) },
+        onEditingChange: ((Bool) -> Void)? = nil,
         onCommit: (() -> Void)? = nil
     ) {
         self.label = label
@@ -61,38 +111,74 @@ public struct WashiSliderRow: View {
         self.range = range
         self.step = step
         self.valueText = valueText
+        self.onEditingChange = onEditingChange
         self.onCommit = onCommit
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(label)
                     .font(.system(size: 11))
-                    .foregroundStyle(YohakuTheme.inkSecondary)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
                 Text(valueText(value))
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(YohakuTheme.inkPrimary)
+                    .foregroundStyle(.primary)
+                    .contentTransition(.numericText())
             }
             Group {
                 if let step {
                     Slider(value: $value, in: range, step: step, onEditingChanged: { editing in
+                        onEditingChange?(editing)
                         if !editing { onCommit?() }
                     })
                 } else {
                     Slider(value: $value, in: range, onEditingChanged: { editing in
+                        onEditingChange?(editing)
                         if !editing { onCommit?() }
                     })
                 }
             }
-            .tint(YohakuTheme.accentIndigo)
             .controlSize(.small)
         }
     }
 }
 
-public struct WashiSegmentedOption<ID: Hashable & Sendable>: Identifiable, Sendable {
+public struct StudioSwitchRow: View {
+    public let label: String
+    public var note: String?
+    @Binding public var isOn: Bool
+
+    public init(_ label: String, note: String? = nil, isOn: Binding<Bool>) {
+        self.label = label
+        self.note = note
+        self._isOn = isOn
+    }
+
+    public var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.primary)
+                if let note, !note.isEmpty {
+                    Text(note)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+        }
+    }
+}
+
+public struct StudioSegmentedOption<ID: Hashable & Sendable>: Identifiable, Sendable {
     public let id: ID
     public let label: String
 
@@ -102,35 +188,35 @@ public struct WashiSegmentedOption<ID: Hashable & Sendable>: Identifiable, Senda
     }
 }
 
-public struct WashiSegmentedControl<ID: Hashable & Sendable>: View {
-    public let options: [WashiSegmentedOption<ID>]
+public struct StudioSegmentedControl<ID: Hashable & Sendable>: View {
+    public let options: [StudioSegmentedOption<ID>]
     @Binding public var selection: ID
 
-    public init(options: [WashiSegmentedOption<ID>], selection: Binding<ID>) {
+    public init(options: [StudioSegmentedOption<ID>], selection: Binding<ID>) {
         self.options = options
         self._selection = selection
     }
 
     public var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             ForEach(options) { opt in
                 let isSelected = opt.id == selection
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    withAnimation(.spring(duration: 0.22, bounce: 0)) {
                         selection = opt.id
                     }
                 } label: {
                     Text(opt.label)
                         .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? YohakuTheme.inkPrimary : YohakuTheme.inkSecondary)
+                        .foregroundStyle(isSelected ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 4.5)
                         .background(
                             Group {
                                 if isSelected {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(YohakuTheme.paperSurface)
-                                        .shadow(color: YohakuTheme.inkPrimary.opacity(0.08), radius: 2, y: 1)
+                                        .fill(Color(nsColor: .controlBackgroundColor))
+                                        .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
                                 }
                             }
                         )
@@ -138,17 +224,113 @@ public struct WashiSegmentedControl<ID: Hashable & Sendable>: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .background(YohakuTheme.stoneSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(2.5)
+        .background(YohakuTheme.subtleSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(YohakuTheme.hairline, lineWidth: 1)
+                .stroke(YohakuTheme.hairline, lineWidth: 0.6)
         )
     }
 }
 
-public struct WashiColorSwatchItem: Identifiable, Sendable {
+public struct StudioChipButton: View {
+    public let title: String
+    public var isSelected: Bool
+    public let action: () -> Void
+
+    public init(_ title: String, isSelected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.isSelected = isSelected
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 6)
+                .background(
+                    isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(YohakuTheme.subtleSurface),
+                    in: RoundedRectangle(cornerRadius: YohakuTheme.radiusSmall, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: YohakuTheme.radiusSmall, style: .continuous)
+                        .stroke(isSelected ? Color.accentColor.opacity(0.6) : YohakuTheme.hairline, lineWidth: 0.7)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+public struct StudioThumbnailTile<Preview: View>: View {
+    public let title: String
+    public var subtitle: String?
+    public var isSelected: Bool
+    public var showCheckmark: Bool
+    public let action: () -> Void
+    @ViewBuilder public let preview: () -> Preview
+
+    public init(
+        title: String,
+        subtitle: String? = nil,
+        isSelected: Bool,
+        showCheckmark: Bool = true,
+        action: @escaping () -> Void,
+        @ViewBuilder preview: @escaping () -> Preview
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.isSelected = isSelected
+        self.showCheckmark = showCheckmark
+        self.action = action
+        self.preview = preview
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                ZStack(alignment: .topTrailing) {
+                    preview()
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    if isSelected && showCheckmark {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white, Color.accentColor)
+                            .padding(3)
+                    }
+                }
+                VStack(spacing: 0.5) {
+                    Text(title)
+                        .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                        .lineLimit(1)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(4)
+            .background(
+                isSelected ? Color.accentColor.opacity(0.10) : YohakuTheme.subtleSurface.opacity(0.65),
+                in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                    .stroke(isSelected ? Color.accentColor : YohakuTheme.hairline, lineWidth: isSelected ? 1.5 : 0.7)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+public struct StudioColorSwatchItem: Identifiable, Sendable {
     public let id: String
     public let name: String
     public let hex: String
@@ -160,19 +342,19 @@ public struct WashiColorSwatchItem: Identifiable, Sendable {
     }
 }
 
-public struct WashiColorSwatchRow: View {
-    public let items: [WashiColorSwatchItem]
+public struct StudioColorSwatchRow: View {
+    public let items: [StudioColorSwatchItem]
     public let selectedHex: String
     public let onSelect: (String) -> Void
 
-    public init(items: [WashiColorSwatchItem], selectedHex: String, onSelect: @escaping (String) -> Void) {
+    public init(items: [StudioColorSwatchItem], selectedHex: String, onSelect: @escaping (String) -> Void) {
         self.items = items
         self.selectedHex = selectedHex
         self.onSelect = onSelect
     }
 
     public var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 24), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 22), spacing: 6)], spacing: 6) {
             ForEach(items) { item in
                 let isSelected = item.hex.lowercased() == selectedHex.lowercased()
                 Button {
@@ -180,10 +362,10 @@ public struct WashiColorSwatchRow: View {
                 } label: {
                     Circle()
                         .fill(Color(hexString: item.hex))
-                        .frame(width: 22, height: 22)
+                        .frame(width: 20, height: 20)
                         .overlay(
                             Circle()
-                                .stroke(isSelected ? YohakuTheme.accentIndigo : YohakuTheme.hairlineStrong, lineWidth: isSelected ? 2 : 1)
+                                .stroke(isSelected ? Color.accentColor : YohakuTheme.hairlineStrong, lineWidth: isSelected ? 2 : 0.8)
                         )
                         .padding(1)
                 }
@@ -194,11 +376,11 @@ public struct WashiColorSwatchRow: View {
     }
 }
 
-public struct WashiPillBadge: View {
+public struct StudioPillBadge: View {
     public let text: String
-    public var tint: Color = YohakuTheme.accentIndigo
+    public var tint: Color = .accentColor
 
-    public init(_ text: String, tint: Color = YohakuTheme.accentIndigo) {
+    public init(_ text: String, tint: Color = .accentColor) {
         self.text = text
         self.tint = tint
     }
@@ -209,12 +391,11 @@ public struct WashiPillBadge: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(tint.opacity(0.12))
-            .clipShape(Capsule())
+            .background(tint.opacity(0.14), in: Capsule())
     }
 }
 
-public struct WashiIconButton: View {
+public struct StudioIconButton: View {
     public let systemName: String
     public let helpText: String
     public var isActive: Bool = false
@@ -235,14 +416,12 @@ public struct WashiIconButton: View {
     public var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(isActive ? YohakuTheme.paperSurface : YohakuTheme.inkPrimary)
-                .frame(width: 28, height: 28)
-                .background(isActive ? YohakuTheme.accentIndigo : YohakuTheme.paperSurface.opacity(0.85))
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(isActive ? YohakuTheme.accentIndigo : YohakuTheme.hairlineStrong, lineWidth: 1)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isActive ? .white : .primary)
+                .frame(width: 26, height: 26)
+                .background(
+                    isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.clear),
+                    in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                 )
         }
         .buttonStyle(.plain)
@@ -250,43 +429,40 @@ public struct WashiIconButton: View {
     }
 }
 
-#Preview("Washi Components") {
+#Preview("Liquid Glass Design System") {
     @Previewable @State var sliderVal = 0.42
     @Previewable @State var tab = "layout"
-    @Previewable @State var colorHex = "#F3F0E8"
+    @Previewable @State var isOn = true
 
     VStack(spacing: 12) {
-        WashiSegmentedControl(
+        StudioSegmentedControl(
             options: [
                 .init(id: "layout", label: "排版"),
-                .init(id: "material", label: "材质"),
+                .init(id: "material", label: "装裱"),
                 .init(id: "tone", label: "调色"),
                 .init(id: "slice", label: "切分"),
             ],
             selection: $tab
         )
-        WashiSectionCard("和纸画布", subtitle: "Washi") {
-            WashiSliderRow("柔和度", value: $sliderVal, in: 0...1)
-            WashiColorSwatchRow(
-                items: [
-                    .init(id: "1", name: "和纸白", hex: "#F3F0E8"),
-                    .init(id: "2", name: "素麻", hex: "#EAE5DA"),
-                    .init(id: "3", name: "灰青", hex: "#4A6274"),
-                    .init(id: "4", name: "柿红", hex: "#B86B4B"),
-                    .init(id: "5", name: "抹茶", hex: "#5E7559"),
-                ],
-                selectedHex: colorHex,
-                onSelect: { colorHex = $0 }
-            )
+        StudioSectionCard("原生 Liquid Glass", subtitle: "macOS 26/27") {
+            StudioSliderRow("曝光补偿", value: $sliderVal, in: -1...1)
+            StudioSwitchRow("硬件原生 XDR HDR", isOn: $isOn)
             HStack {
-                WashiPillBadge("HDR", tint: YohakuTheme.accentGold)
-                WashiPillBadge("LIVE", tint: YohakuTheme.accentPersimmon)
+                StudioPillBadge("HDR", tint: YohakuTheme.hdrAccent)
+                StudioPillBadge("LIVE", tint: YohakuTheme.liveAccent)
                 Spacer()
-                WashiIconButton(systemName: "hand.draw", helpText: "平移画布", isActive: true) {}
+                StudioIconButton(systemName: "hand.draw", helpText: "浏览", isActive: true) {}
             }
         }
+        HStack(spacing: 8) {
+            StudioPillBadge("METAL EDR", tint: .orange)
+            Text("悬浮胶囊").font(.caption)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .yohakuGlass(in: Capsule(), interactive: true)
     }
     .padding(16)
-    .frame(width: 300)
-    .background(YohakuTheme.washiCanvas)
+    .frame(width: 310)
+    .background(YohakuTheme.canvasDesk)
 }

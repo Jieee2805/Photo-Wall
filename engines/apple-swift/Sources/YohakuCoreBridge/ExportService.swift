@@ -19,6 +19,63 @@ public actor ExportService {
         self.core = core
     }
 
+    public func initCore() -> CoreLogicRuntime { core }
+
+    /// Full-resolution ImageIO probe returning real encoded HDR/SDR JPEG sizes (decimal MB).
+    public func measureJpeg(
+        docJSON: String,
+        photos: [PhotoAssetModel],
+        layout: LayoutResultRaw,
+        jpegQuality: Double
+    ) async throws -> JpegMeasurementModel {
+        let dims = try core.computeExportDimensions(docJSON: docJSON, placedJSON: layout.placedJSON)
+        let w = dims.canvasWidthPx
+        let h = dims.canvasHeightPx
+        guard min(w, h) >= 1, max(w, h) <= 12_000 else {
+            throw CoreBridgeError.exportFailed("试编码支持长边不超过 12K 的未切片画布")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("yohaku_probe_\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let hdrURL = dir.appendingPathComponent("hdr.jpg")
+        let sdrURL = dir.appendingPathComponent("sdr.jpg")
+        let docDict = try JSONHelpers.parseDictionary(docJSON)
+        let photosObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photos))
+        let placedObj = try JSONSerialization.jsonObject(with: Data(layout.placedJSON.utf8))
+        let decorObj = try JSONSerialization.jsonObject(with: Data(layout.decorationsJSON.utf8))
+        let params: [String: Any] = [
+            "request": [
+                "document": docDict,
+                "photos": photosObj,
+                "placed": placedObj,
+                "decorations": decorObj,
+                "staticFormats": ["uhdr-jpeg"],
+                "liveFormats": [],
+                "jpegQuality": jpegQuality,
+                "videoMaxEdgePx": 1920,
+                "videoDurationSec": 3.0,
+                "videoChoreography": "wave",
+                "videoTransfer": "pq",
+            ],
+            "exportScale": dims.exportScale,
+            "tileRect": ["x": 0, "y": 0, "width": w, "height": h],
+            "outputPath": hdrURL.path,
+            "format": "uhdr-jpeg",
+            "useHDR": true,
+            "multiOutputs": [
+                ["format": "uhdr-jpeg", "outputPath": hdrURL.path],
+                ["format": "sdr-jpeg", "outputPath": sdrURL.path],
+            ],
+        ]
+        let manifestJSON = try core.buildSceneManifestJSON(paramsJSON: JSONHelpers.stringify(params))
+        try YohakuEngineAPI.renderSceneJSON(Data(manifestJSON.utf8))
+        let hdrMB = Double(Self.fileSize(of: hdrURL.path)) / 1_000_000.0
+        let sdrMB = Double(Self.fileSize(of: sdrURL.path)) / 1_000_000.0
+        return JpegMeasurementModel(hdr: hdrMB, sdr: sdrMB)
+    }
+
     public func runExport(
         docJSON: String,
         photos: [PhotoAssetModel],
@@ -142,6 +199,7 @@ public actor ExportService {
                 case "hdr-heic": ".heic"
                 case "hdr-png16", "sdr-png": ".png"
                 case "bigtiff": ".tif"
+                case "deepzoom": ".dzi"
                 default: ".jpg"
                 }
                 let tag: String = switch fmt {
@@ -156,10 +214,7 @@ public actor ExportService {
                 if fmt == "hdr-png16" && max(slice.width, slice.height) > 16_000 {
                     throw CoreBridgeError.exportFailed("切片尺寸 \(slice.width)×\(slice.height) px 超过 16-bit HDR PNG 上限 (16,000 px)")
                 }
-                if fmt == "deepzoom" {
-                    throw CoreBridgeError.exportFailed("DeepZoom 瓦片金字塔将在后续版本接入原生导出，请选择 Ultra HDR JPEG / HEIC / PNG / TIFF")
-                }
-                if isLarge && fmt != "hdr-png16" {
+                if fmt == "bigtiff" || fmt == "deepzoom" || (isLarge && fmt != "hdr-png16") {
                     tiledQueue.append((fmt, fileName, outPath))
                 } else {
                     singlePass.append((fmt, fileName, outPath))
@@ -499,15 +554,27 @@ public actor ExportService {
         }
 
         let stitchedSDRURL = tempDir.appendingPathComponent("stitched_sdr_\(slice.label).jpg")
+        if targetFormat == "deepzoom" {
+            let dzBase = outputPath.replacingOccurrences(of: ".dzi", with: "", options: .caseInsensitive)
+            try Self.writeDeepZoom(image: stitched, width: slice.width, height: slice.height, dzPrefix: dzBase, title: slice.label)
+            return
+        }
+
         let destType: UTType = (targetFormat == "sdr-png") ? .png : (targetFormat == "bigtiff" ? .tiff : .jpeg)
         let writeURL = (needGM && !gmTiles.isEmpty) ? stitchedSDRURL : URL(fileURLWithPath: outputPath)
 
         guard let dest = CGImageDestinationCreateWithURL(writeURL as CFURL, destType.identifier as CFString, 1, nil) else {
             throw CoreBridgeError.exportFailed("无法创建目标文件: \(writeURL.path)")
         }
-        CGImageDestinationAddImage(dest, stitched, [
+        var destProps: [CFString: Any] = [
             kCGImageDestinationLossyCompressionQuality: max(0.5, min(1.0, quality)),
-        ] as CFDictionary)
+        ]
+        if targetFormat == "bigtiff" {
+            destProps[kCGImagePropertyTIFFDictionary] = [
+                kCGImagePropertyTIFFCompression: 5, // LZW
+            ]
+        }
+        CGImageDestinationAddImage(dest, stitched, destProps as CFDictionary)
         guard CGImageDestinationFinalize(dest) else {
             throw CoreBridgeError.exportFailed("写入图像文件失败")
         }
@@ -525,6 +592,57 @@ public actor ExportService {
             ]
             try YohakuEngineAPI.stitchGainMapJSON(JSONSerialization.data(withJSONObject: req))
         }
+    }
+
+    private static func writeDeepZoom(image: CGImage, width: Int, height: Int, dzPrefix: String, title: String) throws {
+        let fm = FileManager.default
+        let tileSize = 512
+        let filesDir = URL(fileURLWithPath: "\(dzPrefix)_files", isDirectory: true)
+        try fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
+        let maxLevel = Int(ceil(log2(Double(max(width, height)))))
+        let cs = YohakuEngineAPI.displayP3
+
+        for level in 8...maxLevel {
+            let scale = pow(2.0, Double(level - maxLevel))
+            let lw = max(1, Int(ceil(Double(width) * scale)))
+            let lh = max(1, Int(ceil(Double(height) * scale)))
+            let levelDir = filesDir.appendingPathComponent("\(level)", isDirectory: true)
+            try fm.createDirectory(at: levelDir, withIntermediateDirectories: true)
+            guard let lCtx = CGContext(data: nil, width: lw, height: lh, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            lCtx.interpolationQuality = .high
+            lCtx.draw(image, in: CGRect(x: 0, y: 0, width: lw, height: lh))
+            guard let levelImg = lCtx.makeImage() else { continue }
+            let cols = Int(ceil(Double(lw) / Double(tileSize)))
+            let rows = Int(ceil(Double(lh) / Double(tileSize)))
+            for r in 0..<rows {
+                for c in 0..<cols {
+                    let tx = c * tileSize
+                    let ty = r * tileSize
+                    let tw = min(tileSize, lw - tx)
+                    let th = min(tileSize, lh - ty)
+                    guard let crop = levelImg.cropping(to: CGRect(x: tx, y: ty, width: tw, height: th)) else { continue }
+                    let tileURL = levelDir.appendingPathComponent("\(c)_\(r).jpeg")
+                    if let dest = CGImageDestinationCreateWithURL(tileURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
+                        CGImageDestinationAddImage(dest, crop, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
+                        CGImageDestinationFinalize(dest)
+                    }
+                }
+            }
+        }
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Image xmlns="http://schemas.microsoft.com/deepzoom/2008" Format="jpeg" Overlap="0" TileSize="\(tileSize)">
+          <Size Width="\(width)" Height="\(height)"/>
+        </Image>
+        """
+        try xml.write(toFile: "\(dzPrefix).dzi", atomically: true, encoding: .utf8)
+        let baseName = URL(fileURLWithPath: dzPrefix).lastPathComponent
+        let html = """
+        <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><title>\(title) — DeepZoom</title>
+        <style>html,body{margin:0;height:100%;overflow:hidden;background:#eee;font-family:-apple-system,sans-serif}#stage{width:100%;height:100%;cursor:grab;position:relative}.tile{position:absolute;pointer-events:none}</style></head>
+        <body><div id="stage"></div><script>const W=\(width),H=\(height),T=\(tileSize),B='\(baseName)_files',M=Math.ceil(Math.log2(Math.max(W,H))),s=document.getElementById('stage');let z=Math.min(innerWidth/W,innerHeight/H)*.92,px=(innerWidth-W*z)/2,py=(innerHeight-H*z)/2,d=false,lx=0,ly=0;function R(){const lv=Math.max(8,Math.min(M,Math.ceil(M+Math.log2(Math.max(z,1e-4))))),sc=2**(lv-M),lw=Math.ceil(W*sc),lh=Math.ceil(H*sc),td=T*z/sc,f=document.createDocumentFragment();for(let r=Math.max(0,Math.floor(-py/td));r<=Math.min(Math.ceil(lh/T)-1,Math.ceil((innerHeight-py)/td));r++)for(let c=Math.max(0,Math.floor(-px/td));c<=Math.min(Math.ceil(lw/T)-1,Math.ceil((innerWidth-px)/td));c++){const i=new Image();i.className='tile';i.src=B+'/'+lv+'/'+c+'_'+r+'.jpeg';i.style.left=(px+c*td)+'px';i.style.top=(py+r*td)+'px';i.style.width=(Math.min(T,lw-c*T)*z/sc+.5)+'px';i.style.height=(Math.min(T,lh-r*T)*z/sc+.5)+'px';f.appendChild(i);}s.innerHTML='';s.appendChild(f);}s.onwheel=e=>{e.preventDefault();const n=Math.max(.02,Math.min(4,z*Math.exp(-e.deltaY*.0018)));px=e.clientX-(e.clientX-px)*n/z;py=e.clientY-(e.clientY-py)*n/z;z=n;R();};s.onpointerdown=e=>{d=true;lx=e.clientX;ly=e.clientY;s.setPointerCapture(e.pointerId);};s.onpointermove=e=>{if(!d)return;px+=e.clientX-lx;py+=e.clientY-ly;lx=e.clientX;ly=e.clientY;R();};s.onpointerup=()=>d=false;onresize=R;R();</script></body></html>
+        """
+        try html.write(toFile: "\(dzPrefix)_viewer.html", atomically: true, encoding: .utf8)
     }
 
     private static func fileSize(of path: String) -> Int64 {

@@ -65,9 +65,72 @@ public enum YohakuEngineAPI {
         )
     }
 
-    public static func renderPreviewLayers(manifestJSON: Data) throws -> (hdr: CIImage, sdr: CIImage) {
+    public struct SplitPreviewLayers {
+        public let background: CIImage
+        public let photosHDR: CIImage
+        public let photosSDR: CIImage
+        public let foreground: CIImage
+        public let atmosphereShadow: CIImage?
+        public let atmosphereLight: CIImage?
+        public let topChrome: CIImage
+    }
+
+    public static func clearPreviewImageCache() {
+        HDRCompositor.clearPreviewImageCache()
+    }
+
+    public static func renderPreviewLayers(manifestJSON: Data, useImageCache: Bool = false) throws -> (hdr: CIImage, sdr: CIImage) {
         let manifest = try JSONDecoder().decode(RenderSceneManifest.self, from: manifestJSON)
-        return HDRCompositor.renderLayers(manifest: manifest)
+        return HDRCompositor.renderLayers(manifest: manifest, useImageCache: useImageCache)
+    }
+
+    public static func renderSplitPreviewLayers(manifestJSON: Data, useImageCache: Bool = true) throws -> SplitPreviewLayers {
+        let manifest = try JSONDecoder().decode(RenderSceneManifest.self, from: manifestJSON)
+        let res = HDRCompositor.renderSplitPreviewLayers(manifest: manifest, useImageCache: useImageCache)
+        return SplitPreviewLayers(
+            background: res.background,
+            photosHDR: res.photosHDR,
+            photosSDR: res.photosSDR,
+            foreground: res.foreground,
+            atmosphereShadow: res.atmShadow,
+            atmosphereLight: res.atmLight,
+            topChrome: res.topChrome
+        )
+    }
+
+    public static func applyLiveTone(to image: CIImage, toneJSON: Data, isHDR: Bool) -> CIImage {
+        guard let tone = try? JSONDecoder().decode(RenderToneConfig.self, from: toneJSON) else { return image }
+        return HDRCompositor.applyLiveTone(to: image, tone: tone, isHDR: isHDR)
+    }
+
+    // MARK: - Native High-DPI Visual Swatches
+
+    public static func renderSurfaceSwatch(surface: String, tintHex: String, width: Int = 180, height: Int = 108) -> CGImage? {
+        SwatchRenderer.renderSurfaceSwatch(surface: surface, tintHex: tintHex, width: width, height: height)
+    }
+
+    public static func renderFrameSwatch(frame: String, paperHex: String, borderWidth: Double, samplePhotoPath: String?, width: Int = 240, height: Int = 144) -> CGImage? {
+        SwatchRenderer.renderFrameSwatch(frame: frame, paperHex: paperHex, borderWidth: borderWidth, samplePhotoPath: samplePhotoPath, width: width, height: height)
+    }
+
+    public static func renderFastenerSwatch(fastener: String, tintHex: String, usePbr3D: Bool = false, width: Int = 240, height: Int = 144) -> CGImage? {
+        SwatchRenderer.renderFastenerSwatch(fastener: fastener, tintHex: tintHex, usePbr3D: usePbr3D, width: width, height: height)
+    }
+
+    public static func renderAtmosphereSwatch(mode: String, width: Int = 240, height: Int = 144) -> CGImage? {
+        SwatchRenderer.renderAtmosphereSwatch(mode: mode, width: width, height: height)
+    }
+
+    public static func renderCanisterSwatch(stock: String, lipSide: String, usePbr3D: Bool = false, width: Int = 160, height: Int = 180) -> CGImage? {
+        SwatchRenderer.renderCanisterSwatch(stock: stock, lipSide: lipSide, usePbr3D: usePbr3D, width: width, height: height)
+    }
+
+    public static func renderTonePresetSwatch(samplePhotoPath: String, toneJSON: Data, width: Int = 240, height: Int = 128) -> CGImage? {
+        SwatchRenderer.renderTonePresetSwatch(samplePhotoPath: samplePhotoPath, toneJSON: toneJSON, width: width, height: height)
+    }
+
+    public static func renderAtlasProof(marksJSON: Data, logicalWidth: Double, logicalHeight: Double, outputWidth: Int = 720) -> CGImage? {
+        SwatchRenderer.renderAtlasProof(marksJSON: marksJSON, logicalWidth: logicalWidth, logicalHeight: logicalHeight, outputWidth: outputWidth)
     }
 
     public static func renderSceneJSON(_ manifestData: Data) throws {

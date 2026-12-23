@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AVFoundation
 import Metal
 import MetalKit
 import CoreImage
@@ -9,15 +10,27 @@ import YohakuEngine
 
 struct MetalHDRCanvasView: NSViewRepresentable {
     let image: CIImage?
+    let splitBuffers: SplitPreviewBuffers?
+    let viewportTile: ViewportTileBuffer?
+    let isDraggingTone: Bool
+    let liveToneJSON: Data
+    let hdrPassthrough: Bool
+    let hdrHeadroom: Double
     let logicalSize: CGSize
     let placed: [PlacedPhotoModel]
-    let selectedPhotoId: String?
+    let stickers: [[String: Any]]
     let useHDR: Bool
     let interactionMode: StudioInteractionMode
+    let isDarkMode: Bool
+    let overviewScale: Double
+    let crispMotion: Bool
     @Binding var zoom: CGFloat
     @Binding var panOffset: CGSize
     let fitTrigger: Int
     let onSelectPhoto: (String?) -> Void
+    let onSelectSticker: (String?) -> Void
+    let onDoubleClickPhoto: (String) -> Void
+    let onRequestViewportTile: (CGRect, Double) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -37,12 +50,22 @@ struct MetalHDRCanvasView: NSViewRepresentable {
         let fitChanged = nsView.lastFitTrigger != fitTrigger
         nsView.lastFitTrigger = fitTrigger
         nsView.activeImage = image
+        nsView.splitBuffers = splitBuffers
+        nsView.viewportTile = viewportTile
+        nsView.isDraggingTone = isDraggingTone
+        nsView.liveToneJSON = liveToneJSON
+        nsView.hdrPassthrough = hdrPassthrough
+        nsView.hdrHeadroom = hdrHeadroom
         nsView.logicalSize = logicalSize
         nsView.placedPhotos = placed
+        nsView.stickers = stickers
         nsView.zoom = zoom
         nsView.panOffset = panOffset
         nsView.useHDR = useHDR
         nsView.interactionMode = interactionMode
+        nsView.isDarkMode = isDarkMode
+        nsView.overviewScale = overviewScale
+        nsView.crispMotion = crispMotion
 
         if fitChanged {
             nsView.fitCanvasToView()
@@ -63,14 +86,25 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     weak var coordinator: MetalHDRCanvasView.Coordinator?
     private let commandQueue: MTLCommandQueue?
     private var lastPanPoint: CGPoint?
+    private var lastClickDownPoint: CGPoint?
 
     var activeImage: CIImage?
+    var splitBuffers: SplitPreviewBuffers?
+    var viewportTile: ViewportTileBuffer?
+    var isDraggingTone: Bool = false
+    var liveToneJSON: Data = Data("{}".utf8)
+    var hdrPassthrough: Bool = false
+    var hdrHeadroom: Double = 3.0
     var logicalSize: CGSize = CGSize(width: 2400, height: 1800)
     var placedPhotos: [PlacedPhotoModel] = []
+    var stickers: [[String: Any]] = []
     var zoom: CGFloat = 1.0
     var panOffset: CGSize = .zero
     var useHDR: Bool = true
     var interactionMode: StudioInteractionMode = .pan
+    var isDarkMode: Bool = false
+    var overviewScale: Double = 0.5
+    var crispMotion: Bool = true
     var lastFitTrigger: Int = -1
 
     override var isFlipped: Bool { true }
@@ -85,7 +119,6 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         self.enableSetNeedsDisplay = true
         self.autoResizeDrawable = true
         self.colorPixelFormat = .rgba16Float
-        self.clearColor = MTLClearColor(red: 0.953, green: 0.941, blue: 0.910, alpha: 1.0) // #F3F0E8
         if let layer = self.layer as? CAMetalLayer {
             layer.wantsExtendedDynamicRangeContent = true
             layer.pixelFormat = .rgba16Float
@@ -124,10 +157,28 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         guard let coord = coordinator else { return }
         let z = zoom
         let p = panOffset
+        let dpr = bounds.width > 0 ? drawableSize.width / bounds.width : 1.0
+        let shouldRequestTile = (Double(z * dpr) > overviewScale * 1.12) && !isDraggingTone
+        let logicalRect = visibleLogicalRect()
+        let targetScale = Double(z * dpr)
         Task { @MainActor in
             coord.parent.zoom = z
             coord.parent.panOffset = p
+            if shouldRequestTile {
+                coord.parent.onRequestViewportTile(logicalRect, targetScale)
+            }
         }
+    }
+
+    private func visibleLogicalRect() -> CGRect {
+        let cx = bounds.width * 0.5 + panOffset.width
+        let cy = bounds.height * 0.5 + panOffset.height
+        let invZ = 1.0 / max(zoom, 0.0001)
+        let x0 = (0 - cx) * invZ + logicalSize.width * 0.5
+        let y0 = (0 - cy) * invZ + logicalSize.height * 0.5
+        let w = bounds.width * invZ
+        let h = bounds.height * invZ
+        return CGRect(x: x0, y: y0, width: w, height: h)
     }
 
     override func layout() {
@@ -176,6 +227,10 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2 {
+            if let hitId = hitTestPhoto(at: pt) {
+                coordinator?.parent.onDoubleClickPhoto(hitId)
+                return
+            }
             if zoom > 0.9 {
                 fitCanvasToView()
             } else {
@@ -184,10 +239,7 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             return
         }
         lastPanPoint = pt
-        if interactionMode == .edit {
-            let hitId = hitTestPhoto(at: pt)
-            coordinator?.parent.onSelectPhoto(hitId)
-        }
+        lastClickDownPoint = pt
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -201,25 +253,60 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if let prev = lastPanPoint, hypot(convert(event.locationInWindow, from: nil).x - prev.x, convert(event.locationInWindow, from: nil).y - prev.y) < 3 {
-            let hitId = hitTestPhoto(at: prev)
-            coordinator?.parent.onSelectPhoto(hitId)
+        let upPt = convert(event.locationInWindow, from: nil)
+        if let downPt = lastClickDownPoint, hypot(upPt.x - downPt.x, upPt.y - downPt.y) < 3.5 {
+            if let stkId = hitTestSticker(at: downPt) {
+                coordinator?.parent.onSelectSticker(stkId)
+            } else if let hitId = hitTestPhoto(at: downPt) {
+                coordinator?.parent.onSelectPhoto(hitId)
+            } else {
+                coordinator?.parent.onSelectPhoto(nil)
+                coordinator?.parent.onSelectSticker(nil)
+            }
         }
         lastPanPoint = nil
+        lastClickDownPoint = nil
     }
 
-    private func hitTestPhoto(at viewPt: CGPoint) -> String? {
+    private func logicalPoint(from viewPt: CGPoint) -> CGPoint {
         let cx = bounds.width * 0.5 + panOffset.width
         let cy = bounds.height * 0.5 + panOffset.height
         let lx = (viewPt.x - cx) / max(zoom, 0.0001) + logicalSize.width * 0.5
         let ly = (viewPt.y - cy) / max(zoom, 0.0001) + logicalSize.height * 0.5
+        return CGPoint(x: lx, y: ly)
+    }
 
+    private func hitTestSticker(at viewPt: CGPoint) -> String? {
+        let lpt = logicalPoint(from: viewPt)
+        let sorted = stickers.sorted {
+            (($0["zIndex"] as? NSNumber)?.intValue ?? 0) > (($1["zIndex"] as? NSNumber)?.intValue ?? 0)
+        }
+        for s in sorted {
+            guard let id = s["id"] as? String else { continue }
+            let sx = (s["x"] as? NSNumber)?.doubleValue ?? 0
+            let sy = (s["y"] as? NSNumber)?.doubleValue ?? 0
+            let sw = (s["width"] as? NSNumber)?.doubleValue ?? 0
+            let sh = (s["height"] as? NSNumber)?.doubleValue ?? 0
+            let rot = (s["rotation"] as? NSNumber)?.doubleValue ?? 0
+            let dx = Double(lpt.x) - sx
+            let dy = Double(lpt.y) - sy
+            let rad = -rot * .pi / 180.0
+            let rx = dx * cos(rad) - dy * sin(rad)
+            let ry = dx * sin(rad) + dy * cos(rad)
+            if abs(rx) <= sw * 0.5 && abs(ry) <= sh * 0.5 {
+                return id
+            }
+        }
+        return nil
+    }
+
+    /// PlacedPhoto.x and PlacedPhoto.y are CENTER coordinates in Y-down logical space.
+    private func hitTestPhoto(at viewPt: CGPoint) -> String? {
+        let lpt = logicalPoint(from: viewPt)
         let candidates = placedPhotos.filter { !$0.hidden }.sorted { $0.zIndex > $1.zIndex }
         for item in candidates {
-            let icx = item.x + item.width * 0.5
-            let icy = item.y + item.height * 0.5
-            let dx = lx - icx
-            let dy = ly - icy
+            let dx = Double(lpt.x) - item.x
+            let dy = Double(lpt.y) - item.y
             let rad = -item.rotation * .pi / 180.0
             let rx = dx * cos(rad) - dy * sin(rad)
             let ry = dx * sin(rad) + dy * cos(rad)
@@ -228,6 +315,48 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             }
         }
         return nil
+    }
+
+    // MARK: - Split Layer 120fps Live Tone Composition
+
+    private func compositeSplitLayers(_ split: SplitPreviewBuffers) -> CIImage {
+        let bounds = split.background.extent
+        var acc = split.background
+        let basePhotos = useHDR ? split.photosHDR : split.photosSDR
+        let gradedPhotos: CIImage = hdrPassthrough
+            ? basePhotos
+            : YohakuEngineAPI.applyLiveTone(to: basePhotos, toneJSON: liveToneJSON, isHDR: useHDR)
+        acc = gradedPhotos.composited(over: acc).cropped(to: bounds)
+        acc = split.foreground.composited(over: acc).cropped(to: bounds)
+        if let sh = split.atmosphereShadow {
+            acc = sh.applyingFilter(useHDR ? "CIMultiplyCompositing" : "CIMultiplyBlendMode", parameters: [kCIInputBackgroundImageKey: acc])
+                .cropped(to: bounds)
+        }
+        if let li = split.atmosphereLight {
+            if useHDR {
+                let overBlack = li.composited(over: CIImage(color: .black).cropped(to: bounds))
+                acc = overBlack.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: acc])
+                    .applyingFilter("CIColorMatrix", parameters: [
+                        "inputRVector": CIVector(x: 2, y: 0, z: 0, w: 0),
+                        "inputGVector": CIVector(x: 0, y: 2, z: 0, w: 0),
+                        "inputBVector": CIVector(x: 0, y: 0, z: 2, w: 0),
+                        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.5),
+                    ])
+                    .cropped(to: bounds)
+            } else {
+                acc = li.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: acc])
+                    .cropped(to: bounds)
+            }
+        }
+        acc = split.topChrome.composited(over: acc).cropped(to: bounds)
+        if useHDR {
+            let cap = CGFloat(max(1.0, hdrHeadroom))
+            acc = acc.applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: cap, y: cap, z: cap, w: 1),
+            ]).cropped(to: bounds)
+        }
+        return acc
     }
 
     // MARK: - MTKViewDelegate
@@ -248,33 +377,37 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
         let drawBounds = CGRect(x: 0, y: 0, width: dw, height: dh)
         let dpr = bounds.width > 0 ? dw / bounds.width : 1.0
 
-        // Fill desk background (#EAE5DA)
-        var scene = CIImage(color: CIColor(red: 0.918, green: 0.898, blue: 0.855, alpha: 1.0))
-            .cropped(to: drawBounds)
+        // Adaptive neutral Apple Light / Dark desk background (zero yellow/cream shell)
+        let deskColor = isDarkMode
+            ? CIColor(red: 0.094, green: 0.094, blue: 0.102, alpha: 1.0)
+            : CIColor(red: 0.925, green: 0.925, blue: 0.937, alpha: 1.0)
+        var scene = CIImage(color: deskColor).cropped(to: drawBounds)
 
-        if let img = activeImage, img.extent.width > 0, img.extent.height > 0 {
-            let scaleX = (logicalSize.width * zoom * dpr) / img.extent.width
-            let scaleY = (logicalSize.height * zoom * dpr) / img.extent.height
-            let scaledW = img.extent.width * scaleX
-            let scaledH = img.extent.height * scaleY
+        let canvasSource: CIImage?
+        if (isDraggingTone || hdrPassthrough), let split = splitBuffers {
+            canvasSource = compositeSplitLayers(split)
+        } else {
+            canvasSource = activeImage ?? splitBuffers.map { compositeSplitLayers($0) }
+        }
 
-            // Center in drawable (CoreImage Y-up vs view Y-down panOffset)
+        if let img = canvasSource, img.extent.width > 0, img.extent.height > 0 {
+            let scaledW = logicalSize.width * zoom * dpr
+            let scaledH = logicalSize.height * zoom * dpr
+            let scaleX = scaledW / img.extent.width
+            let scaleY = scaledH / img.extent.height
+
+            // CIRenderDestination.isFlipped = true => CIImage y=dh maps to screen TOP, y=0 to BOTTOM.
             let originX = (dw - scaledW) * 0.5 + panOffset.width * dpr
             let originY = (dh - scaledH) * 0.5 - panOffset.height * dpr
 
-            // Soft gallery paper shadow beneath the canvas sheet
-            let shadowPad = max(4.0, 12.0 * dpr)
-            let shadowRect = CGRect(
-                x: originX,
-                y: originY - 4.0 * dpr,
-                width: scaledW,
-                height: scaledH
-            ).insetBy(dx: -shadowPad, dy: -shadowPad)
-            let shadowAlpha = CGFloat(0.11)
-            let shadowBox = CIImage(color: CIColor(red: 0.17, green: 0.15, blue: 0.14, alpha: shadowAlpha))
-                .cropped(to: CGRect(x: originX, y: originY - 4.0 * dpr, width: scaledW, height: scaledH))
-                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 10.0 * dpr])
+            // Crisp soft drop shadow beneath the sheet
+            let shadowPad = max(6.0, 18.0 * dpr)
+            let shadowAlpha: CGFloat = isDarkMode ? 0.36 : 0.12
+            let shadowRect = CGRect(x: originX, y: originY - 5.0 * dpr, width: scaledW, height: scaledH)
+            let shadowBox = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: shadowAlpha))
                 .cropped(to: shadowRect)
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 12.0 * dpr])
+                .cropped(to: shadowRect.insetBy(dx: -shadowPad, dy: -shadowPad))
             scene = shadowBox.composited(over: scene)
 
             let shifted = img
@@ -282,6 +415,26 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
                 .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
                 .transformed(by: CGAffineTransform(translationX: originX, y: originY))
             scene = shifted.composited(over: scene).cropped(to: drawBounds)
+
+            // Overlay viewport-culled crisp Retina tile when zoomed in beyond overview scale
+            if !isDraggingTone, !hdrPassthrough, let tile = viewportTile,
+               Double(zoom * dpr) > overviewScale * 1.12 {
+                let tileImg = useHDR ? tile.hdr : tile.sdr
+                if tileImg.extent.width > 0 && tileImg.extent.height > 0 {
+                    let lr = tile.logicalRect
+                    let lw = max(1.0, logicalSize.width)
+                    let lh = max(1.0, logicalSize.height)
+                    let tw = (lr.width / lw) * scaledW
+                    let th = (lr.height / lh) * scaledH
+                    let tx = originX + (lr.minX / lw) * scaledW
+                    let ty = originY + ((lh - lr.maxY) / lh) * scaledH
+                    let tPlaced = tileImg
+                        .transformed(by: CGAffineTransform(translationX: -tileImg.extent.minX, y: -tileImg.extent.minY))
+                        .transformed(by: CGAffineTransform(scaleX: tw / tileImg.extent.width, y: th / tileImg.extent.height))
+                        .transformed(by: CGAffineTransform(translationX: tx, y: ty))
+                    scene = tPlaced.composited(over: scene).cropped(to: drawBounds)
+                }
+            }
         }
 
         let targetCS = useHDR ? YohakuEngineAPI.extendedLinearDisplayP3 : YohakuEngineAPI.displayP3
@@ -293,7 +446,8 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
             mtlTextureProvider: { drawable.texture }
         )
         dest.colorSpace = targetCS
-        dest.isFlipped = false
+        // Verified by YohakuCoreBridgeTests pixel-buffer test: top of CIImage maps to Metal row 0 (top of screen).
+        dest.isFlipped = true
 
         _ = try? YohakuEngineAPI.sharedCIContext.startTask(toRender: scene, to: dest)
         cmdBuffer.present(drawable)
@@ -301,121 +455,513 @@ final class InteractiveMetalView: MTKView, MTKViewDelegate {
     }
 }
 
+// MARK: - Native AVPlayer Live Photo Looping Overlay
+
+struct LiveVideoOverlayView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> LoopingPlayerNSView {
+        LoopingPlayerNSView(url: url)
+    }
+
+    func updateNSView(_ nsView: LoopingPlayerNSView, context: Context) {
+        if nsView.currentURL != url {
+            nsView.load(url: url)
+        }
+    }
+
+    final class LoopingPlayerNSView: NSView {
+        private var player: AVQueuePlayer?
+        private var looper: AVPlayerLooper?
+        private var playerLayer: AVPlayerLayer?
+        private(set) var currentURL: URL?
+
+        init(url: URL) {
+            super.init(frame: .zero)
+            wantsLayer = true
+            load(url: url)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        func load(url: URL) {
+            currentURL = url
+            playerLayer?.removeFromSuperlayer()
+            let item = AVPlayerItem(url: url)
+            let qp = AVQueuePlayer(playerItem: item)
+            qp.isMuted = true
+            let lp = AVPlayerLooper(player: qp, templateItem: item)
+            let pl = AVPlayerLayer(player: qp)
+            pl.videoGravity = .resizeAspectFill
+            pl.frame = bounds
+            layer?.addSublayer(pl)
+            player = qp
+            looper = lp
+            playerLayer = pl
+            qp.play()
+        }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            playerLayer?.frame = bounds
+            CATransaction.commit()
+        }
+    }
+}
+
+// MARK: - Full Studio Canvas Stage View
+
 struct CanvasStageView: View {
     @Bindable var vm: StudioViewModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var dragPhotoId: String?
+    @State private var dragStartLogical: CGPoint = .zero
+    @State private var dragOrigX: Double = 0
+    @State private var dragOrigY: Double = 0
+    @State private var dragOrigW: Double = 0
+    @State private var dragOrigH: Double = 0
+    @State private var dragOrigRot: Double = 0
+    @State private var dragOrigCropX: Double = 0
+    @State private var dragOrigCropY: Double = 0
+    @State private var swapTargetId: String?
+    @State private var liveDragPos: CGPoint?
 
     var body: some View {
         ZStack {
             MetalHDRCanvasView(
-                image: vm.trueHdrPreview && !vm.hdrPassthrough ? vm.previewHDRImage : vm.previewSDRImage,
+                image: vm.effectiveHDR ? vm.previewHDRImage : vm.previewSDRImage,
+                splitBuffers: vm.splitBuffers,
+                viewportTile: vm.viewportTile,
+                isDraggingTone: vm.isDraggingTone,
+                liveToneJSON: vm.liveToneJSON,
+                hdrPassthrough: vm.hdrPassthrough,
+                hdrHeadroom: vm.doubleValue("tone", "hdrHeadroom", default: 3.0),
                 logicalSize: vm.previewLogicalSize,
                 placed: vm.placed,
-                selectedPhotoId: vm.selectedPhotoId,
-                useHDR: vm.trueHdrPreview && !vm.hdrPassthrough,
+                stickers: vm.stickersArray,
+                useHDR: vm.effectiveHDR,
                 interactionMode: vm.interactionMode,
+                isDarkMode: colorScheme == .dark,
+                overviewScale: vm.previewScaleUsed,
+                crispMotion: vm.crispMotion,
                 zoom: $vm.zoom,
                 panOffset: $vm.panOffset,
                 fitTrigger: vm.fitTrigger,
-                onSelectPhoto: { id in vm.selectedPhotoId = id }
+                onSelectPhoto: { id in
+                    vm.selectedPhotoId = id
+                    if id != nil { vm.selectedStickerId = nil }
+                },
+                onSelectSticker: { id in
+                    vm.selectedStickerId = id
+                    if id != nil { vm.selectedPhotoId = nil }
+                },
+                onDoubleClickPhoto: { id in
+                    if let asset = vm.photos.first(where: { $0.id == id }) {
+                        if asset.isLive && vm.interactionMode == .pan {
+                            vm.togglePlayLive(photoId: id)
+                        } else {
+                            vm.lightboxPhotoId = id
+                        }
+                    }
+                },
+                onRequestViewportTile: { rect, scale in
+                    vm.requestViewportTile(logicalRect: rect, targetScale: scale)
+                }
             )
 
-            // Crisp SwiftUI overlay for selection rectangle & slice guides
-            if !vm.cleanPreview {
-                GeometryReader { geo in
-                    let cx = geo.size.width * 0.5 + vm.panOffset.width
-                    let cy = geo.size.height * 0.5 + vm.panOffset.height
-                    let w = vm.previewLogicalSize.width * vm.zoom
-                    let h = vm.previewLogicalSize.height * vm.zoom
-                    let left = cx - w * 0.5
-                    let top = cy - h * 0.5
+            // Native AVPlayer Live Photo overlays + Edit-mode handles + Draggable Slice guides
+            GeometryReader { geo in
+                let cx = geo.size.width * 0.5 + vm.panOffset.width
+                let cy = geo.size.height * 0.5 + vm.panOffset.height
+                let w = vm.previewLogicalSize.width * vm.zoom
+                let h = vm.previewLogicalSize.height * vm.zoom
+                let left = cx - w * 0.5
+                let top = cy - h * 0.5
 
-                    // Slice guide lines
-                    if vm.boolValue("slice", "enabled") && vm.boolValue("slice", "showGuides", default: true) {
-                        let rCuts = (vm.nestedDict("slice")["rowCuts"] as? [Double]) ?? []
-                        let cCuts = (vm.nestedDict("slice")["colCuts"] as? [Double]) ?? []
-                        Path { p in
-                            for r in rCuts {
-                                let y = top + h * r
-                                p.move(to: CGPoint(x: left, y: y))
-                                p.addLine(to: CGPoint(x: left + w, y: y))
-                            }
-                            for c in cCuts {
-                                let x = left + w * c
-                                p.move(to: CGPoint(x: x, y: top))
-                                p.addLine(to: CGPoint(x: x, y: top + h))
-                            }
+                // Live video loops inside rotated photo apertures
+                if !vm.playingLiveIds.isEmpty {
+                    ForEach(vm.placed.filter { !$0.hidden && vm.playingLiveIds.contains($0.photoId) }.prefix(16)) { item in
+                        if let url = vm.liveVideoURLCache[item.photoId] {
+                            let pw = item.width * vm.zoom
+                            let ph = item.height * vm.zoom
+                            LiveVideoOverlayView(url: url)
+                                .frame(width: max(8, pw * 0.90), height: max(8, ph * 0.86))
+                                .clipped()
+                                .rotationEffect(.degrees(item.rotation))
+                                .position(x: left + item.x * vm.zoom, y: top + item.y * vm.zoom)
+                                .allowsHitTesting(false)
                         }
-                        .stroke(YohakuTheme.accentPersimmon.opacity(0.85), style: StrokeStyle(lineWidth: 1.4, dash: [6, 5]))
-                        .allowsHitTesting(false)
+                    }
+                }
+
+                // Edit mode interactive hit & gizmo layer
+                if vm.interactionMode == .edit && !vm.cleanPreview {
+                    // Swap target highlight
+                    if let targetId = swapTargetId,
+                       let target = vm.placed.first(where: { $0.photoId == targetId }) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(YohakuTheme.liveAccent, style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
+                            .frame(width: target.width * vm.zoom, height: target.height * vm.zoom)
+                            .rotationEffect(.degrees(target.rotation))
+                            .position(x: left + target.x * vm.zoom, y: top + target.y * vm.zoom)
+                            .allowsHitTesting(false)
                     }
 
-                    // Selected photo highlight
+                    // Selected photo selection box, move drag, resize & rotation handles
                     if let selId = vm.selectedPhotoId,
                        let item = vm.placed.first(where: { $0.photoId == selId }) {
                         let pw = item.width * vm.zoom
                         let ph = item.height * vm.zoom
-                        let px = left + (item.x + item.width * 0.5) * vm.zoom
-                        let py = top + (item.y + item.height * 0.5) * vm.zoom
-                        Rectangle()
-                            .stroke(YohakuTheme.accentIndigo, lineWidth: 2)
-                            .frame(width: pw, height: ph)
-                            .rotationEffect(.degrees(item.rotation))
-                            .position(x: px, y: py)
+                        let px = (dragPhotoId == selId ? (liveDragPos?.x ?? (left + item.x * vm.zoom)) : (left + item.x * vm.zoom))
+                        let py = (dragPhotoId == selId ? (liveDragPos?.y ?? (top + item.y * vm.zoom)) : (top + item.y * vm.zoom))
+
+                        ZStack {
+                            Rectangle()
+                                .stroke(Color.accentColor, lineWidth: 2)
+                                .contentShape(Rectangle())
+                                .gesture(
+                                    DragGesture(minimumDistance: 2)
+                                        .onChanged { val in
+                                            if dragPhotoId == nil {
+                                                dragPhotoId = selId
+                                                dragOrigX = item.x
+                                                dragOrigY = item.y
+                                                dragOrigCropX = item.cropX
+                                                dragOrigCropY = item.cropY
+                                            }
+                                            if NSEvent.modifierFlags.contains(.option) {
+                                                let dcx = Double(val.translation.width / max(pw, 1))
+                                                let dcy = Double(val.translation.height / max(ph, 1))
+                                                vm.updatePhotoOverride(
+                                                    id: selId,
+                                                    changes: [
+                                                        "cropX": max(-1, min(1, dragOrigCropX - dcx * 2)),
+                                                        "cropY": max(-1, min(1, dragOrigCropY - dcy * 2)),
+                                                    ],
+                                                    pushHistory: false,
+                                                    rerender: true
+                                                )
+                                            } else if vm.styleId == "photowall" {
+                                                liveDragPos = CGPoint(x: left + item.x * vm.zoom + val.translation.width, y: top + item.y * vm.zoom + val.translation.height)
+                                            } else {
+                                                // Structured template drag-to-swap target highlight
+                                                let lx = item.x + Double(val.translation.width / max(vm.zoom, 0.001))
+                                                let ly = item.y + Double(val.translation.height / max(vm.zoom, 0.001))
+                                                swapTargetId = vm.placed.first(where: { other in
+                                                    other.photoId != selId && !other.hidden
+                                                    && abs(lx - other.x) <= other.width * 0.5
+                                                    && abs(ly - other.y) <= other.height * 0.5
+                                                })?.photoId
+                                            }
+                                        }
+                                        .onEnded { val in
+                                            defer {
+                                                dragPhotoId = nil
+                                                liveDragPos = nil
+                                                swapTargetId = nil
+                                            }
+                                            if NSEvent.modifierFlags.contains(.option) {
+                                                return
+                                            }
+                                            if vm.styleId == "photowall" {
+                                                let nx = dragOrigX + Double(val.translation.width / max(vm.zoom, 0.001))
+                                                let ny = dragOrigY + Double(val.translation.height / max(vm.zoom, 0.001))
+                                                vm.updatePhotoOverride(id: selId, changes: ["x": nx, "y": ny])
+                                            } else if let targetId = swapTargetId {
+                                                vm.swapSlots(idA: selId, idB: targetId)
+                                            }
+                                        }
+                                )
+
+                            // Corner resize handle (freeform photowall)
+                            if vm.styleId == "photowall" {
+                                Circle()
+                                    .fill(.white)
+                                    .frame(width: 11, height: 11)
+                                    .overlay(Circle().stroke(Color.accentColor, lineWidth: 1.8))
+                                    .position(x: pw, y: ph)
+                                    .gesture(
+                                        DragGesture(minimumDistance: 1)
+                                            .onChanged { val in
+                                                if dragOrigW == 0 {
+                                                    dragOrigW = item.width
+                                                    dragOrigH = item.height
+                                                }
+                                            }
+                                            .onEnded { val in
+                                                let scale = max(0.35, min(3.0, 1.0 + Double(val.translation.width) / max(10, pw)))
+                                                vm.updatePhotoOverride(id: selId, changes: [
+                                                    "width": max(60, dragOrigW * scale),
+                                                    "height": max(60, dragOrigH * scale),
+                                                ])
+                                                dragOrigW = 0
+                                                dragOrigH = 0
+                                            }
+                                    )
+
+                                // Top rotation handle (Shift snaps 15 deg)
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 11, height: 11)
+                                    .overlay(Circle().stroke(.white, lineWidth: 1.6))
+                                    .position(x: pw * 0.5, y: -22)
+                                    .gesture(
+                                        DragGesture(minimumDistance: 1)
+                                            .onEnded { val in
+                                                var deg = item.rotation + Double(val.translation.width) * 0.45
+                                                if NSEvent.modifierFlags.contains(.shift) {
+                                                    deg = (deg / 15.0).rounded() * 15.0
+                                                }
+                                                vm.updatePhotoOverride(id: selId, changes: ["rotation": deg])
+                                            }
+                                    )
+                            }
+                        }
+                        .frame(width: max(8, pw), height: max(8, ph))
+                        .rotationEffect(.degrees(item.rotation))
+                        .position(x: px, y: py)
+                    }
+
+                    // Selected sticker highlight + drag
+                    if let stkId = vm.selectedStickerId,
+                       let stk = vm.stickersArray.first(where: { ($0["id"] as? String) == stkId }) {
+                        let sx = (stk["x"] as? NSNumber)?.doubleValue ?? 0
+                        let sy = (stk["y"] as? NSNumber)?.doubleValue ?? 0
+                        let sw = (stk["width"] as? NSNumber)?.doubleValue ?? 120
+                        let sh = (stk["height"] as? NSNumber)?.doubleValue ?? 80
+                        let rot = (stk["rotation"] as? NSNumber)?.doubleValue ?? 0
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(YohakuTheme.hdrAccent, lineWidth: 2)
+                                .contentShape(Rectangle())
+                                .gesture(
+                                    DragGesture(minimumDistance: 2)
+                                        .onEnded { val in
+                                            vm.updateSticker(id: stkId, changes: [
+                                                "x": sx + Double(val.translation.width / max(vm.zoom, 0.001)),
+                                                "y": sy + Double(val.translation.height / max(vm.zoom, 0.001)),
+                                            ])
+                                        }
+                                )
+                            Circle()
+                                .fill(YohakuTheme.hdrAccent)
+                                .frame(width: 10, height: 10)
+                                .position(x: sw * vm.zoom * 0.5, y: -18)
+                                .gesture(
+                                    DragGesture(minimumDistance: 1)
+                                        .onEnded { val in
+                                            var deg = rot + Double(val.translation.width) * 0.45
+                                            if NSEvent.modifierFlags.contains(.shift) {
+                                                deg = (deg / 15.0).rounded() * 15.0
+                                            }
+                                            vm.updateSticker(id: stkId, changes: ["rotation": deg])
+                                        }
+                                )
+                        }
+                        .frame(width: max(8, sw * vm.zoom), height: max(8, sh * vm.zoom))
+                        .rotationEffect(.degrees(rot))
+                        .position(x: left + sx * vm.zoom, y: top + sy * vm.zoom)
+                    }
+                }
+
+                // Slice cut guide lines + draggable handles + 01-09 badges
+                if !vm.cleanPreview && vm.boolValue("slice", "enabled") && vm.boolValue("slice", "showGuides", default: true) {
+                    let rCuts = vm.doubleArray("slice", "rowCuts")
+                    let cCuts = vm.doubleArray("slice", "colCuts")
+                    let rAll = [0.0] + rCuts + [1.0]
+                    let cAll = [0.0] + cCuts + [1.0]
+
+                    Path { p in
+                        for r in rCuts {
+                            let y = top + h * r
+                            p.move(to: CGPoint(x: left, y: y))
+                            p.addLine(to: CGPoint(x: left + w, y: y))
+                        }
+                        for c in cCuts {
+                            let x = left + w * c
+                            p.move(to: CGPoint(x: x, y: top))
+                            p.addLine(to: CGPoint(x: x, y: top + h))
+                        }
+                    }
+                    .stroke(YohakuTheme.liveAccent.opacity(0.88), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                    .allowsHitTesting(false)
+
+                    // Slice numeric badges 01..81
+                    let totalRows = rAll.count - 1
+                    let totalCols = cAll.count - 1
+                    ForEach(0..<(totalRows * totalCols), id: \.self) { idx in
+                        let r = idx / totalCols
+                        let c = idx % totalCols
+                        let bx = left + w * ((cAll[c] + cAll[c + 1]) * 0.5)
+                        let by = top + h * ((rAll[r] + rAll[r + 1]) * 0.5)
+                        Text(String(format: "%02d", idx + 1))
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.42), in: Capsule())
+                            .position(x: bx, y: by)
                             .allowsHitTesting(false)
+                    }
+
+                    // Draggable cut handles
+                    if vm.interactionMode == .edit {
+                        ForEach(Array(rCuts.enumerated()), id: \.offset) { idx, r in
+                            Capsule()
+                                .fill(YohakuTheme.liveAccent)
+                                .frame(width: 44, height: 6)
+                                .position(x: left + w * 0.5, y: top + h * r)
+                                .gesture(
+                                    DragGesture(minimumDistance: 1)
+                                        .onEnded { val in
+                                            let next = r + Double(val.translation.height / max(h, 1))
+                                            vm.setSliceCut(isRow: true, index: idx, value: next)
+                                        }
+                                )
+                        }
+                        ForEach(Array(cCuts.enumerated()), id: \.offset) { idx, c in
+                            Capsule()
+                                .fill(YohakuTheme.liveAccent)
+                                .frame(width: 6, height: 44)
+                                .position(x: left + w * c, y: top + h * 0.5)
+                                .gesture(
+                                    DragGesture(minimumDistance: 1)
+                                        .onEnded { val in
+                                            let next = c + Double(val.translation.width / max(w, 1))
+                                            vm.setSliceCut(isRow: false, index: idx, value: next)
+                                        }
+                                )
+                        }
                     }
                 }
             }
 
-            // Bottom floating HUD
+            // Floating Liquid Glass top-left status badges
+            if !vm.cleanPreview && !vm.photos.isEmpty {
+                VStack {
+                    HStack {
+                        HStack(spacing: 6) {
+                            Button {
+                                vm.toggleCleanPreview()
+                            } label: {
+                                Label("净览 (P)", systemImage: "eye")
+                                    .font(.system(size: 10.5, weight: .medium))
+                            }
+                            .buttonStyle(.plain)
+
+                            if vm.effectiveHDR {
+                                StudioPillBadge("HDR EDR", tint: YohakuTheme.hdrAccent)
+                            }
+                            if vm.livePreviewAll {
+                                StudioPillBadge("LIVE ×\(min(16, vm.playingLiveIds.count))", tint: YohakuTheme.liveAccent)
+                            }
+                            if vm.hdrPassthrough {
+                                StudioPillBadge("对比原片", tint: .blue)
+                            }
+                            if vm.isRenderingTile {
+                                ProgressView().controlSize(.mini).scaleEffect(0.75)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .yohakuGlass(in: Capsule(), interactive: true)
+                        Spacer()
+                    }
+                    .padding(.leading, 12)
+                    .padding(.top, 12)
+                    Spacer()
+                }
+            }
+
+            // Bottom floating Liquid Glass HUD
             if !vm.cleanPreview && !vm.photos.isEmpty {
                 VStack {
                     Spacer()
-                    HStack(spacing: 8) {
-                        WashiIconButton(
+                    HStack(spacing: 6) {
+                        StudioIconButton(
                             systemName: "hand.draw",
-                            helpText: "平移浏览模式",
+                            helpText: "浏览平移模式 (H)",
                             isActive: vm.interactionMode == .pan
                         ) { vm.interactionMode = .pan }
 
-                        WashiIconButton(
+                        StudioIconButton(
                             systemName: "cursorarrow.click",
-                            helpText: "选择编辑模式",
+                            helpText: "选择编辑模式 (V)",
                             isActive: vm.interactionMode == .edit
                         ) { vm.interactionMode = .edit }
 
-                        Divider().frame(height: 16)
+                        Divider().frame(height: 15)
+
+                        Button {
+                            vm.zoom = max(0.05, vm.zoom / 1.2)
+                        } label: {
+                            Image(systemName: "minus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.plain)
 
                         Button {
                             vm.requestFitCanvas()
                         } label: {
                             Text("\(Int(round(vm.zoom * 100)))%")
                                 .font(YohakuTheme.monoFont)
-                                .foregroundStyle(YohakuTheme.inkPrimary)
+                                .foregroundStyle(.primary)
                                 .frame(minWidth: 42)
                         }
                         .buttonStyle(.plain)
-                        .help("点击适配画布 (⌘0)")
+                        .help("适配画布 (⌘0)")
+
+                        Button {
+                            vm.zoom = min(8.0, vm.zoom * 1.2)
+                        } label: {
+                            Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.plain)
 
                         Button {
                             vm.zoom = 1.0
                             vm.panOffset = .zero
                         } label: {
-                            Text("1:1")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(YohakuTheme.inkSecondary)
+                            Text("100%")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .help("100% 缩放 (⌘1)")
+                        .help("100% 原寸 (⌘1)")
 
-                        Divider().frame(height: 16)
+                        Button {
+                            vm.requestFitCanvas()
+                        } label: {
+                            Text("适应")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().frame(height: 15)
+
+                        Picker("画质", selection: $vm.previewQuality) {
+                            ForEach(StudioPreviewQuality.allCases) { q in
+                                Text(q.label).tag(q)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .frame(width: 122)
+                        .onChange(of: vm.previewQuality) { _, _ in
+                            vm.recomputeLayoutAndRender()
+                        }
 
                         Button {
                             vm.trueHdrPreview.toggle()
-                            vm.recomputeLayoutAndRender()
                         } label: {
-                            WashiPillBadge(
-                                vm.trueHdrPreview && !vm.hdrPassthrough ? "METAL EDR" : "SDR",
-                                tint: vm.trueHdrPreview && !vm.hdrPassthrough ? YohakuTheme.accentGold : YohakuTheme.inkMuted
+                            StudioPillBadge(
+                                vm.effectiveHDR ? "EDR" : "SDR",
+                                tint: vm.effectiveHDR ? YohakuTheme.hdrAccent : .secondary
                             )
                         }
                         .buttonStyle(.plain)
@@ -423,25 +969,22 @@ struct CanvasStageView: View {
 
                         if vm.isRenderingPreview {
                             ProgressView()
-                                .controlSize(.small)
+                                .controlSize(.mini)
                                 .scaleEffect(0.75)
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(YohakuTheme.paperSurface.opacity(0.92))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(YohakuTheme.hairlineStrong, lineWidth: 1))
-                    .shadow(color: YohakuTheme.inkPrimary.opacity(0.10), radius: 12, y: 4)
+                    .padding(.vertical, 5.5)
+                    .yohakuGlass(in: Capsule(), interactive: true)
                     .padding(.bottom, 14)
                 }
             }
         }
-        .background(YohakuTheme.washiDesk)
+        .background(YohakuTheme.canvasDesk)
     }
 }
 
 #Preview("Canvas Stage") {
     CanvasStageView(vm: PreviewFixtures.makePreviewViewModel())
-        .frame(width: 720, height: 500)
+        .frame(width: 820, height: 520)
 }

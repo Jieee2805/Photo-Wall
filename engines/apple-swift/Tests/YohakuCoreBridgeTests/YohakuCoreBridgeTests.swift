@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import CoreImage
+import Metal
 import Testing
 @testable import YohakuCoreBridge
 import YohakuEngine
@@ -155,5 +156,86 @@ struct YohakuCoreBridgeTests {
         let img = try #require(ctx.makeImage())
         // Verified indirectly through CoreImage scan pipeline on real files; direct test ensures engine compiles & links cleanly.
         #expect(img.width == 64)
+    }
+
+    @Test func `CIRenderDestination isFlipped maps top of CIImage to row 0 of MTLTexture`() throws {
+        let device = try #require(YohakuEngineAPI.metalDevice)
+        let queue = try #require(device.makeCommandQueue())
+        let w = 64, h = 64
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead]
+        let tex = try #require(device.makeTexture(descriptor: desc))
+
+        // Build asymmetric CGImage via makeTopDownContext style: row 0..31 RED (top), row 32..63 BLUE (bottom)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = try #require(CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(red: 1, green: 0, blue: 0, alpha: 1) // Top half = RED
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h / 2))
+        ctx.setFillColor(red: 0, green: 0, blue: 1, alpha: 1) // Bottom half = BLUE
+        ctx.fill(CGRect(x: 0, y: h / 2, width: w, height: h / 2))
+        let topDownCG = try #require(ctx.makeImage())
+        let ci = CIImage(cgImage: topDownCG)
+
+        let cmd = try #require(queue.makeCommandBuffer())
+        let dest = CIRenderDestination(width: w, height: h, pixelFormat: .rgba8Unorm, commandBuffer: cmd, mtlTextureProvider: { tex })
+        dest.colorSpace = cs
+        dest.isFlipped = true
+        _ = try YohakuEngineAPI.sharedCIContext.startTask(toRender: ci, to: dest)
+        cmd.commit()
+        cmd.waitUntilCompleted()
+
+        var topPx = [UInt8](repeating: 0, count: 4)
+        var botPx = [UInt8](repeating: 0, count: 4)
+        tex.getBytes(&topPx, bytesPerRow: w * 4, from: MTLRegionMake2D(w / 2, 4, 1, 1), mipmapLevel: 0)
+        tex.getBytes(&botPx, bytesPerRow: w * 4, from: MTLRegionMake2D(w / 2, h - 5, 1, 1), mipmapLevel: 0)
+
+        // When dest.isFlipped = true, Metal texture row 4 (top of screen) MUST be RED and row h-5 (bottom) MUST be BLUE
+        #expect(topPx[0] > 200 && topPx[2] < 50, "Expected top row RED, got \(topPx)")
+        #expect(botPx[2] > 200 && botPx[0] < 50, "Expected bottom row BLUE, got \(botPx)")
+    }
+
+    @Test func `Moodboard preset, split preview layers, live tone, and all swatches work`() throws {
+        let root = Self.workspaceRoot()
+        let runtime = try CoreLogicRuntime.discover(fallbackWorkspaceRoots: [root])
+        let baseDoc = try runtime.createDefaultDocumentJSON(folderPath: "/tmp/mock")
+        let appliedDoc = try runtime.applyMoodboardPreset(presetId: "seasonsWashi", docJSON: baseDoc)
+        let appliedDict = try JSONHelpers.parseDictionary(appliedDoc)
+        #expect((appliedDict["styleId"] as? String) == "photowall")
+
+        let surf = try #require(YohakuEngineAPI.renderSurfaceSwatch(surface: "warmFelt", tintHex: "#EDE6DA"))
+        #expect(surf.width > 0)
+        let frame = try #require(YohakuEngineAPI.renderFrameSwatch(frame: "polaroid", paperHex: "#FCF9F2", borderWidth: 1.0, samplePhotoPath: nil))
+        #expect(frame.width > 0)
+        let fas = try #require(YohakuEngineAPI.renderFastenerSwatch(fastener: "washiTape", tintHex: "#E8C6C0"))
+        #expect(fas.width > 0)
+        let atm = try #require(YohakuEngineAPI.renderAtmosphereSwatch(mode: "komorebi"))
+        #expect(atm.width > 0)
+        let can = try #require(YohakuEngineAPI.renderCanisterSwatch(stock: "kodakGold200", lipSide: "left"))
+        #expect(can.width > 0)
+
+        let layout = try runtime.generateLayout(photos: [], docJSON: appliedDoc)
+        let params: [String: Any] = [
+            "request": [
+                "document": appliedDict,
+                "photos": [], "placed": [], "decorations": [],
+                "staticFormats": ["uhdr-jpeg"], "liveFormats": [],
+                "jpegQuality": 0.9, "videoMaxEdgePx": 1080, "videoDurationSec": 3.0,
+                "videoChoreography": "wave", "videoTransfer": "pq",
+            ],
+            "exportScale": 0.25,
+            "tileRect": ["x": 0, "y": 0, "width": Int(round(layout.logicalWidth * 0.25)), "height": Int(round(layout.logicalHeight * 0.25))],
+            "outputPath": "/tmp/unused.jpg", "format": "uhdr-jpeg", "useHDR": true,
+        ]
+        let manifestJSON = try runtime.buildSceneManifestJSON(paramsJSON: JSONHelpers.stringify(params))
+        let split = try YohakuEngineAPI.renderSplitPreviewLayers(manifestJSON: Data(manifestJSON.utf8))
+        #expect(split.background.extent.width > 0)
+        let toneJSON = try JSONHelpers.stringify(appliedDict["tone"] ?? [:])
+        let toned = YohakuEngineAPI.applyLiveTone(to: split.photosHDR, toneJSON: Data(toneJSON.utf8), isHDR: true)
+        #expect(toned.extent.width == split.photosHDR.extent.width)
     }
 }

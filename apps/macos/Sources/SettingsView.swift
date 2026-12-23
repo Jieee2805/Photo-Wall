@@ -6,47 +6,54 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("导出与存储") {
+            Section("预览与渲染") {
+                Picker("默认预览画质", selection: $vm.previewQuality) {
+                    ForEach(StudioPreviewQuality.allCases) { q in
+                        Text(q.label).tag(q)
+                    }
+                }
+                Toggle("移动时保持高清背景", isOn: $vm.crispMotion)
+                Toggle("硬件原生 XDR HDR 预览", isOn: $vm.trueHdrPreview)
+                Toggle(
+                    "3D 实体材质 Beta（SceneKit PBR）",
+                    isOn: Binding(
+                        get: { vm.usePbr3D },
+                        set: { enabled in vm.mutateDocument { $0["materialRenderMode"] = enabled ? "pbr3d" : "classic2d" } }
+                    )
+                )
+            }
+
+            Section("导出与缓存") {
                 LabeledContent("默认导出目录") {
                     HStack {
                         Text(vm.exportRootURL.path)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(YohakuTheme.inkSecondary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        Button("选择…") { vm.pickExportDirectory() }
+                            .truncationMode(.middle)
+                        Button("更改…") { vm.pickExportDirectory() }
                     }
                 }
-                LabeledContent("本地缓存占用") {
+                LabeledContent("本地缩略图与校样缓存") {
                     HStack {
-                        Text(String(format: "%.1f MB", Double(vm.cacheSizeBytes) / 1_000_000.0))
-                            .font(YohakuTheme.monoFont)
+                        Text(String(format: "%.1f MB", Double(vm.cacheSizeBytes) / 1_048_576.0))
+                            .font(.system(size: 11.5, design: .monospaced))
                         Button("清理缓存") { vm.clearCache() }
                     }
                 }
             }
 
-            Section("预览与开发热重载") {
-                Toggle("默认启用 Metal XDR 真 HDR 预览", isOn: $vm.trueHdrPreview)
-                Picker("预览画质档位", selection: $vm.previewQuality) {
-                    ForEach(StudioPreviewQuality.allCases) { q in
-                        Text(q.label).tag(q)
-                    }
-                }
-                LabeledContent("共享算法热重载") {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(vm.coreHotReloadActive ? YohakuTheme.accentMatcha : YohakuTheme.inkMuted)
-                            .frame(width: 8, height: 8)
-                        Text(vm.coreHotReloadActive ? "监听中 (dist/shared/yohaku-core-logic.js)" : "Release 内置静态包")
-                            .font(.system(size: 11))
-                            .foregroundStyle(YohakuTheme.inkSecondary)
-                    }
+            Section("共享核心状态") {
+                LabeledContent("JavaScriptCore 热重载") {
+                    StudioPillBadge(
+                        vm.coreHotReloadActive ? "已启用" : "内嵌发行包",
+                        tint: vm.coreHotReloadActive ? YohakuTheme.successAccent : .secondary
+                    )
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 270)
-        .onAppear { vm.refreshCacheSize() }
+        .frame(width: 480, height: 340)
     }
 }
 

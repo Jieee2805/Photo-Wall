@@ -7,38 +7,58 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0492A14906C06A8EC8B723E5 /* RightInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72D515E63CEEC6B6ACD3724B /* RightInspectorView.swift */; };
 		136AFFCA98B66443D69DF476 /* terrainIndex.json in Resources */ = {isa = PBXBuildFile; fileRef = 86947DBA7477EAB7DFF22DB8 /* terrainIndex.json */; };
 		18F04B5823C46EE79A45E38A /* PreviewFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = C361E2EA8605AF28DF7ADBAD /* PreviewFixtures.swift */; };
+		2123AA95C8559563E693BF25 /* PhotoLightboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6EAF2CAE853D4307AC41AF /* PhotoLightboxView.swift */; };
+		21997E02D2A5284B17721184 /* AtlasInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8B82B8CAF8C53B6C971EE8F /* AtlasInspectorView.swift */; };
 		3395FD317631BA163CB00504 /* YohakuEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 53F55B15F1E655FB4A26A556 /* YohakuEngine */; };
 		373D3A2648EF70484735A0D9 /* YohakuDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 1190667897D9C84E94D4D19C /* YohakuDesignSystem */; };
+		4186476DEBF89585D267FBC3 /* NativeSwatchCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6D10B916CD5DC06A8F7393 /* NativeSwatchCache.swift */; };
 		44244B0797528351B02840A3 /* StudioWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5950380316428D880528FF /* StudioWorkspaceView.swift */; };
 		4FABC8EB7424B146942A91FF /* yohaku-core-logic.js in Resources */ = {isa = PBXBuildFile; fileRef = F659F9A9E960BCD1FD96BEF1 /* yohaku-core-logic.js */; };
 		52713DA375435494BD6065A4 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32262743A60A99E9FC022107 /* SettingsView.swift */; };
+		609DAFBA28865DCA9CFB2FD4 /* MomentsPreviewSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DF242C7A34CC620FD1F63B /* MomentsPreviewSheetView.swift */; };
 		761C75A915E285BEF95E96B6 /* cityIndex.json in Resources */ = {isa = PBXBuildFile; fileRef = D1611E9EE2B16BFB028DF61A /* cityIndex.json */; };
+		778F280DC51807D4C7671EAA /* LayoutInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA0142149ADEC86492E5E34 /* LayoutInspectorView.swift */; };
 		8486B35581FFB1D23CFD1273 /* YohakuCoreBridge in Frameworks */ = {isa = PBXBuildFile; productRef = DA314E5292260D38A2FD16D8 /* YohakuCoreBridge */; };
+		870E67E983CFC0931AE5709F /* MaterialInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB57774B1FBA208E64E25F00 /* MaterialInspectorView.swift */; };
 		8F16F1066446EFD41131760F /* MetalHDRCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C79701AD9ADBDBD657CF722B /* MetalHDRCanvasView.swift */; };
 		9C15A98BE40ACD083574FD91 /* LeftSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13258BA84A2E89CD0629E3A0 /* LeftSidebarView.swift */; };
+		9C1DC113561C496464ABD525 /* SliceInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 960CFE42836976F6C3200382 /* SliceInspectorView.swift */; };
+		9C3B749F4D342B5A20FDE119 /* StickerInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A824BC22AE4DED41BBCFBC27 /* StickerInspectorView.swift */; };
 		AD954E34A5C3F37E99FB92D3 /* StudioViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0802DB402D53C3CB0A50789 /* StudioViewModel.swift */; };
+		B004DF108CB9700633AAD64D /* RightInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A67032F9C4E84A42217692C /* RightInspectorView.swift */; };
 		B099DE9E57A60B1A4B87A829 /* cities.bin in Resources */ = {isa = PBXBuildFile; fileRef = 28ADB5EA30F1334EF32D4949 /* cities.bin */; };
+		B20403F0B10935A98388D81B /* ToneInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B6D730A7745BEC73358633D /* ToneInspectorView.swift */; };
 		D546A6BACAA97FFB6FE44F30 /* terrain.bin in Resources */ = {isa = PBXBuildFile; fileRef = D48C6F622CB64F0A61316F2A /* terrain.bin */; };
 		DD114E4ECD48CB56B506C20D /* YOHAKUApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09EE3C65D90919D7D474D25 /* YOHAKUApp.swift */; };
+		DE0523C194E3C80B266E5403 /* PhotoSelectionBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80564C3A6564FAD97478D2BC /* PhotoSelectionBarView.swift */; };
 		E466215AD5C26F19FBB9D925 /* ExportSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD511E76254970CC209F307 /* ExportSheetView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		13258BA84A2E89CD0629E3A0 /* LeftSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftSidebarView.swift; sourceTree = "<group>"; };
+		1B6D730A7745BEC73358633D /* ToneInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToneInspectorView.swift; sourceTree = "<group>"; };
+		26DF242C7A34CC620FD1F63B /* MomentsPreviewSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MomentsPreviewSheetView.swift; sourceTree = "<group>"; };
 		28ADB5EA30F1334EF32D4949 /* cities.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = cities.bin; sourceTree = "<group>"; };
 		29D87D8E75E1DF7CE8E4E134 /* apple-swift */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-swift"; path = "../../engines/apple-swift"; sourceTree = SOURCE_ROOT; };
+		2A67032F9C4E84A42217692C /* RightInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightInspectorView.swift; sourceTree = "<group>"; };
 		32262743A60A99E9FC022107 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		3C5950380316428D880528FF /* StudioWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioWorkspaceView.swift; sourceTree = "<group>"; };
-		72D515E63CEEC6B6ACD3724B /* RightInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightInspectorView.swift; sourceTree = "<group>"; };
+		80564C3A6564FAD97478D2BC /* PhotoSelectionBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoSelectionBarView.swift; sourceTree = "<group>"; };
 		86947DBA7477EAB7DFF22DB8 /* terrainIndex.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = terrainIndex.json; sourceTree = "<group>"; };
+		960CFE42836976F6C3200382 /* SliceInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SliceInspectorView.swift; sourceTree = "<group>"; };
+		A824BC22AE4DED41BBCFBC27 /* StickerInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerInspectorView.swift; sourceTree = "<group>"; };
+		AC6EAF2CAE853D4307AC41AF /* PhotoLightboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLightboxView.swift; sourceTree = "<group>"; };
+		AE6D10B916CD5DC06A8F7393 /* NativeSwatchCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSwatchCache.swift; sourceTree = "<group>"; };
 		B09EE3C65D90919D7D474D25 /* YOHAKUApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOHAKUApp.swift; sourceTree = "<group>"; };
 		C361E2EA8605AF28DF7ADBAD /* PreviewFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewFixtures.swift; sourceTree = "<group>"; };
 		C79701AD9ADBDBD657CF722B /* MetalHDRCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalHDRCanvasView.swift; sourceTree = "<group>"; };
+		C8B82B8CAF8C53B6C971EE8F /* AtlasInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasInspectorView.swift; sourceTree = "<group>"; };
+		CDA0142149ADEC86492E5E34 /* LayoutInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutInspectorView.swift; sourceTree = "<group>"; };
 		D1611E9EE2B16BFB028DF61A /* cityIndex.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cityIndex.json; sourceTree = "<group>"; };
 		D48C6F622CB64F0A61316F2A /* terrain.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = terrain.bin; sourceTree = "<group>"; };
+		DB57774B1FBA208E64E25F00 /* MaterialInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialInspectorView.swift; sourceTree = "<group>"; };
 		E0802DB402D53C3CB0A50789 /* StudioViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioViewModel.swift; sourceTree = "<group>"; };
 		EFD511E76254970CC209F307 /* ExportSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSheetView.swift; sourceTree = "<group>"; };
 		F659F9A9E960BCD1FD96BEF1 /* yohaku-core-logic.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "yohaku-core-logic.js"; sourceTree = "<group>"; };
@@ -117,14 +137,32 @@
 				EFD511E76254970CC209F307 /* ExportSheetView.swift */,
 				13258BA84A2E89CD0629E3A0 /* LeftSidebarView.swift */,
 				C79701AD9ADBDBD657CF722B /* MetalHDRCanvasView.swift */,
+				26DF242C7A34CC620FD1F63B /* MomentsPreviewSheetView.swift */,
+				AE6D10B916CD5DC06A8F7393 /* NativeSwatchCache.swift */,
+				AC6EAF2CAE853D4307AC41AF /* PhotoLightboxView.swift */,
+				80564C3A6564FAD97478D2BC /* PhotoSelectionBarView.swift */,
 				C361E2EA8605AF28DF7ADBAD /* PreviewFixtures.swift */,
-				72D515E63CEEC6B6ACD3724B /* RightInspectorView.swift */,
 				32262743A60A99E9FC022107 /* SettingsView.swift */,
 				E0802DB402D53C3CB0A50789 /* StudioViewModel.swift */,
 				3C5950380316428D880528FF /* StudioWorkspaceView.swift */,
 				B09EE3C65D90919D7D474D25 /* YOHAKUApp.swift */,
+				E75C2279BF6EAC7D00BBEDAB /* Inspector */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		E75C2279BF6EAC7D00BBEDAB /* Inspector */ = {
+			isa = PBXGroup;
+			children = (
+				C8B82B8CAF8C53B6C971EE8F /* AtlasInspectorView.swift */,
+				CDA0142149ADEC86492E5E34 /* LayoutInspectorView.swift */,
+				DB57774B1FBA208E64E25F00 /* MaterialInspectorView.swift */,
+				2A67032F9C4E84A42217692C /* RightInspectorView.swift */,
+				960CFE42836976F6C3200382 /* SliceInspectorView.swift */,
+				A824BC22AE4DED41BBCFBC27 /* StickerInspectorView.swift */,
+				1B6D730A7745BEC73358633D /* ToneInspectorView.swift */,
+			);
+			path = Inspector;
 			sourceTree = "<group>";
 		};
 		E9FEBDA858270AA5E5986419 /* Packages */ = {
@@ -250,14 +288,24 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				21997E02D2A5284B17721184 /* AtlasInspectorView.swift in Sources */,
 				E466215AD5C26F19FBB9D925 /* ExportSheetView.swift in Sources */,
+				778F280DC51807D4C7671EAA /* LayoutInspectorView.swift in Sources */,
 				9C15A98BE40ACD083574FD91 /* LeftSidebarView.swift in Sources */,
+				870E67E983CFC0931AE5709F /* MaterialInspectorView.swift in Sources */,
 				8F16F1066446EFD41131760F /* MetalHDRCanvasView.swift in Sources */,
+				609DAFBA28865DCA9CFB2FD4 /* MomentsPreviewSheetView.swift in Sources */,
+				4186476DEBF89585D267FBC3 /* NativeSwatchCache.swift in Sources */,
+				2123AA95C8559563E693BF25 /* PhotoLightboxView.swift in Sources */,
+				DE0523C194E3C80B266E5403 /* PhotoSelectionBarView.swift in Sources */,
 				18F04B5823C46EE79A45E38A /* PreviewFixtures.swift in Sources */,
-				0492A14906C06A8EC8B723E5 /* RightInspectorView.swift in Sources */,
+				B004DF108CB9700633AAD64D /* RightInspectorView.swift in Sources */,
 				52713DA375435494BD6065A4 /* SettingsView.swift in Sources */,
+				9C1DC113561C496464ABD525 /* SliceInspectorView.swift in Sources */,
+				9C3B749F4D342B5A20FDE119 /* StickerInspectorView.swift in Sources */,
 				AD954E34A5C3F37E99FB92D3 /* StudioViewModel.swift in Sources */,
 				44244B0797528351B02840A3 /* StudioWorkspaceView.swift in Sources */,
+				B20403F0B10935A98388D81B /* ToneInspectorView.swift in Sources */,
 				DD114E4ECD48CB56B506C20D /* YOHAKUApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

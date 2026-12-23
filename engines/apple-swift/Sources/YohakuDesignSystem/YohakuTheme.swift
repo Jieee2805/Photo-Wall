@@ -1,39 +1,80 @@
 import SwiftUI
+import AppKit
 
-/// Japanese Washi editorial design tokens mirroring `client/src/styles/index.css`.
+/// Native Apple macOS 26/27 Liquid Glass & adaptive Light/Dark semantic design tokens.
+/// Zero hardcoded cream/yellow chrome — adapts seamlessly to system appearance & accent color.
 public enum YohakuTheme {
-    // Surfaces
-    public static let washiCanvas = Color(hex: 0xF3F0E8)
-    public static let washiDesk = Color(hex: 0xEAE5DA)
-    public static let paperSurface = Color(hex: 0xFCFBF8)
-    public static let stoneSurface = Color(hex: 0xECE7DC)
+    // Adaptive surfaces
+    public static let windowBackground = Color(nsColor: .windowBackgroundColor)
+    public static let canvasDesk = Color(nsColor: .underPageBackgroundColor)
+    public static let cardSurface = Color(nsColor: .controlBackgroundColor).opacity(0.68)
+    public static let subtleSurface = Color(nsColor: .quaternaryLabelColor).opacity(0.14)
+    public static let controlFill = Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(0.55)
 
-    // Inks
-    public static let inkPrimary = Color(hex: 0x2B2825)
-    public static let inkSecondary = Color(hex: 0x5E5750)
-    public static let inkMuted = Color(hex: 0x847B71)
+    // Semantic labels (automatic Light / Dark vibrancy)
+    public static let inkPrimary = Color.primary
+    public static let inkSecondary = Color.secondary
+    public static let inkMuted = Color(nsColor: .tertiaryLabelColor)
 
     // Accents
-    public static let accentIndigo = Color(hex: 0x4A6274)
-    public static let accentPersimmon = Color(hex: 0xB86B4B)
-    public static let accentMatcha = Color(hex: 0x5E7559)
-    public static let accentGold = Color(hex: 0xA98647)
+    public static let accent = Color.accentColor
+    public static let hdrAccent = Color.orange
+    public static let liveAccent = Color.pink
+    public static let successAccent = Color.green
+    public static let dangerAccent = Color.red
 
     // Hairlines
-    public static let hairline = inkPrimary.opacity(0.10)
-    public static let hairlineStrong = inkPrimary.opacity(0.18)
+    public static let hairline = Color(nsColor: .separatorColor).opacity(0.55)
+    public static let hairlineStrong = Color(nsColor: .separatorColor).opacity(0.9)
 
-    // Corner radii
-    public static let radiusSmall: CGFloat = 6
-    public static let radiusMedium: CGFloat = 10
-    public static let radiusLarge: CGFloat = 14
+    // Corner radii aligned with macOS 26/27 HIG
+    public static let radiusSmall: CGFloat = 7
+    public static let radiusMedium: CGFloat = 11
+    public static let radiusLarge: CGFloat = 15
 
-    // Typography
+    // Typography (native SF Pro / SF Mono optical sizing)
+    public static let sectionTitleFont = Font.system(size: 11.5, weight: .semibold)
     public static let uiFont = Font.system(size: 12, weight: .regular)
     public static let labelFont = Font.system(size: 11, weight: .medium)
-    public static let captionFont = Font.system(size: 10.5, weight: .regular)
-    public static let displayFont = Font.custom("Hiragino Mincho ProN", size: 17)
+    public static let captionFont = Font.system(size: 10, weight: .regular)
     public static let monoFont = Font.system(size: 11, weight: .medium, design: .monospaced)
+
+    // Legacy compatibility aliases mapped to neutral native Apple tokens
+    public static let washiCanvas = windowBackground
+    public static let washiDesk = canvasDesk
+    public static let paperSurface = cardSurface
+    public static let stoneSurface = subtleSurface
+    public static let accentIndigo = accent
+    public static let accentPersimmon = liveAccent
+    public static let accentMatcha = successAccent
+    public static let accentGold = hdrAccent
+}
+
+public extension View {
+    /// Applies authentic Apple Liquid Glass on macOS 26/27, falling back cleanly to ultraThinMaterial on macOS 15.
+    @ViewBuilder
+    func yohakuGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(
+                    shape.stroke(Color.white.opacity(0.28), lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
+        }
+    }
+
+    @ViewBuilder
+    func yohakuCardSurface(cornerRadius: CGFloat = YohakuTheme.radiusMedium) -> some View {
+        self
+            .background(YohakuTheme.cardSurface, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(YohakuTheme.hairline, lineWidth: 0.8)
+            )
+    }
 }
 
 public extension Color {
@@ -44,7 +85,7 @@ public extension Color {
         self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
     }
 
-    init(hexString: String, fallback: Color = YohakuTheme.stoneSurface) {
+    init(hexString: String, fallback: Color = Color.gray.opacity(0.35)) {
         let clean = hexString.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var value: UInt64 = 0
         guard Scanner(string: clean).scanHexInt64(&value) else {

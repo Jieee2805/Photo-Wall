@@ -457,6 +457,14 @@ public struct StickerTemplateMetaModel: Codable, Sendable, Identifiable, Hashabl
     public var accentColor: String?
 }
 
+public struct FilmStockMetaModel: Codable, Sendable, Hashable {
+    public var label: String
+    public var base: String
+    public var edgeText: String
+    public var sprocketCut: String
+    public var frameBg: String
+}
+
 public struct CatalogMetadata: Codable, Sendable {
     public var styles: [StyleMetaModel]
     public var arrangements: [PresetMetaModel]
@@ -468,6 +476,7 @@ public struct CatalogMetadata: Codable, Sendable {
     public var atmospheres: [PresetMetaModel]
     public var filmStyles: [PresetMetaModel]
     public var filmCartridges: [FilmCartridgeMetaModel]
+    public var filmStocks: [String: FilmStockMetaModel]?
     public var canvasFrames: [PresetMetaModel]
     public var tonePresets: [PresetMetaModel]
     public var canvasRatios: [CanvasRatioPresetModel]
@@ -487,6 +496,7 @@ public struct CatalogMetadata: Codable, Sendable {
         atmospheres: [PresetMetaModel] = [],
         filmStyles: [PresetMetaModel] = [],
         filmCartridges: [FilmCartridgeMetaModel] = [],
+        filmStocks: [String: FilmStockMetaModel]? = nil,
         canvasFrames: [PresetMetaModel] = [],
         tonePresets: [PresetMetaModel] = [],
         canvasRatios: [CanvasRatioPresetModel] = [],
@@ -505,6 +515,7 @@ public struct CatalogMetadata: Codable, Sendable {
         self.atmospheres = atmospheres
         self.filmStyles = filmStyles
         self.filmCartridges = filmCartridges
+        self.filmStocks = filmStocks
         self.canvasFrames = canvasFrames
         self.tonePresets = tonePresets
         self.canvasRatios = canvasRatios
@@ -513,6 +524,78 @@ public struct CatalogMetadata: Codable, Sendable {
         self.moodboards = moodboards
         self.stickers = stickers
     }
+}
+
+public struct PlanGradesSummary: Codable, Sendable, Hashable {
+    public var lifted: Int
+    public var recovered: Int
+    public var hdrCount: Int
+    public var target: Double
+    public var gainsDown: Int
+    public var gainsUp: Int
+    public var gradedIds: [String]
+
+    public init(lifted: Int = 0, recovered: Int = 0, hdrCount: Int = 0, target: Double = 1.0, gainsDown: Int = 0, gainsUp: Int = 0, gradedIds: [String] = []) {
+        self.lifted = lifted
+        self.recovered = recovered
+        self.hdrCount = hdrCount
+        self.target = target
+        self.gainsDown = gainsDown
+        self.gainsUp = gainsUp
+        self.gradedIds = gradedIds
+    }
+}
+
+public struct AtlasPlaceNameEntry: Codable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var zh: String
+    public var en: String
+    public var displayName: String
+    public var count: Int
+}
+
+public struct AtlasPlaceNamesResult: Codable, Sendable {
+    public var names: [AtlasPlaceNameEntry]
+    public var recognized: [AtlasPlaceNameEntry]
+    public var locatedCount: Int
+
+    public init(names: [AtlasPlaceNameEntry] = [], recognized: [AtlasPlaceNameEntry] = [], locatedCount: Int = 0) {
+        self.names = names
+        self.recognized = recognized
+        self.locatedCount = locatedCount
+    }
+}
+
+public struct ExportSizeEstimateModel: Codable, Sendable {
+    public var hdr: Double
+    public var sdr: Double
+    public var heic: Double
+    public var pq: Double
+    public var sdrVideo: Double
+    public var cover: Double
+    public var motionVideo: Double
+    public var motion: Double
+    public var apple: Double
+    public var measuredCover: Bool?
+}
+
+public struct JpegMeasurementModel: Codable, Sendable, Hashable {
+    public var hdr: Double
+    public var sdr: Double
+
+    public init(hdr: Double, sdr: Double) {
+        self.hdr = hdr
+        self.sdr = sdr
+    }
+}
+
+public struct DecorationSummaryModel: Codable, Sendable, Hashable {
+    public var kind: String
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+    public var rotation: Double?
 }
 
 // MARK: - Export & Slice Models
