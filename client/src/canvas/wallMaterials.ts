@@ -231,10 +231,10 @@ export function drawClamp(ctx: Ctx, peg: boolean, cx: number, cy: number, unit: 
     wire.lineTo(-0.18,-0.39); wire.bezierCurveTo(-0.18,-0.65,0.16,-0.65,0.16,-0.39);
     wire.lineTo(0.16,0.48);
     ctx.lineCap = 'round';
-    ctx.lineWidth = 0.129; ctx.strokeStyle = '#73502c'; ctx.stroke(wire);
+    ctx.lineWidth = 0.145; ctx.strokeStyle = '#5c3d1e'; ctx.stroke(wire);
     ctx.shadowColor = 'transparent';
-    ctx.lineWidth = 0.095; ctx.strokeStyle = ramp(ctx,0,-1,0,1,['#fff4bd','#bd8543','#fce3a0','#a67139','#e3b96d','#fff4c0','#bc8748']); ctx.stroke(wire);
-    ctx.translate(-0.019,-0.019); ctx.lineWidth = 0.026; ctx.strokeStyle = '#fffadebb'; ctx.stroke(wire);
+    ctx.lineWidth = 0.105; ctx.strokeStyle = ramp(ctx,0,-1,0,1,['#ecd58c','#9e6d32','#e4c171','#8a5b28','#cca054','#ebd896','#9b6c34']); ctx.stroke(wire);
+    ctx.translate(-0.022,-0.022); ctx.lineWidth = 0.026; ctx.strokeStyle = '#fff5cf9c'; ctx.stroke(wire);
   }
   ctx.restore();
 }
@@ -276,28 +276,28 @@ export function drawPin(ctx: Ctx, type: Pin, x: number, y: number, r: number,
     disc(dx*0.12,dy*0.12,0.73,'#694123a6');
     sphere(-dx*0.22,-dy*0.22,0.69,['#fff0c6','#e7b87d','#c38c50','#855831']);
   } else if (type === 'fineNail') {
-    sphere(0,0,1,['#ffffff','#c4c8cb','#838991','#494b51']);
-    disc(0,0,0.73,ramp(ctx,-dx,-dy,dx,dy,['#848589','#f4f5f5','#80838a','#c0c4c8']));
+    sphere(0,0,1,['#dadde0','#a7adb3','#6c7279','#3c3f45']);
+    disc(0,0,0.72,ramp(ctx,-dx,-dy,dx,dy,['#70747a','#d8dcdf','#70757c','#a9afb5']));
   } else {
     if (type === 'brassPin') {
-      sphere(0,0,1,['#fffbd5','#f4d483','#b47e39','#f2ce76','#775120']);
-      sphere(-dx*0.11,-dy*0.11,0.76,['#fffad6','#f5d887','#be8737','#805420']);
+      sphere(0,0,1,['#f2df9e','#d7aa52','#926328','#cfa04a','#5e3e16']);
+      sphere(-dx*0.10,-dy*0.10,0.76,['#f5e3a4','#dab15c','#9c6c28','#644118']);
     } else {
-      sphere(0,0,1,['#ffffff','#fffcf3',tint === '#E8C6C0' ? '#ede5d7' : tint,'#94887c']);
+      sphere(0,0,1,['#f9f6ee','#ede6d8',tint === '#E8C6C0' ? '#e5ddd0' : tint,'#82766a']);
     }
-    // Lathe marks, reflected window, and warm bounce from the paper.
+    // Lathe marks, restrained softbox reflection, and warm bounce from the paper.
     if(type==='brassPin'){
       ctx.lineWidth=.013;
       for(let k=0;k<11;k++){
-        ctx.strokeStyle=k%2?'#60361940':'#fff7c248';
-        ctx.beginPath();ctx.arc(-dx*.11,-dy*.11,.24+k*.046,0,2*Math.PI);ctx.stroke();
+        ctx.strokeStyle=k%2?'#522e1440':'#f7e8b240';
+        ctx.beginPath();ctx.arc(-dx*.10,-dy*.10,.24+k*.046,0,2*Math.PI);ctx.stroke();
       }
     }
     ctx.rotate(Math.atan2(dy,dx));
-    ctx.fillStyle='#fffef3df';
-    ctx.beginPath();ctx.ellipse(-.48,0,.098,.184,0,0,Math.PI*2);ctx.fill();
-    disc(-.36,.215,.049,'#ffffffbf');
-    ctx.lineWidth=.066;ctx.strokeStyle='#fff2bf88';
+    ctx.fillStyle='#fffaf088';
+    ctx.beginPath();ctx.ellipse(-.46,0,.072,.135,0,0,Math.PI*2);ctx.fill();
+    disc(-.36,.195,.034,'#ffffff8a');
+    ctx.lineWidth=.055;ctx.strokeStyle='#f7e4a866';
     ctx.beginPath();ctx.arc(0,0,.837,-.46,.69);ctx.stroke();
   }
   ctx.restore();

@@ -10,6 +10,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { retainCrops, useStudioStore } from '../store/useStudioStore';
+import { prewarmPbrSprites } from '../canvas/pbrProps';
 import { minPhotos } from '@shared/negativeSpace';
 import type { FastenerId, FrameId, GalleryFrameMaterial, PhotoAsset } from '@shared/types';
 import { GradeFilter } from '../canvas/GradeFilter';
@@ -1135,12 +1136,42 @@ export const RightInspector: React.FC = () => {
                           <MaterialSample
                             fastener={f.id}
                             tint={activeWashiColors.find((c) => c !== '#F0E8D8') ?? activeWashiColors[0]}
+                            usePbr3D={doc.materialRenderMode === 'pbr3d'}
                           />
                           <span>{f.label}</span>
                           {activeFasteners.includes(f.id) && <Check className="material-tick" />}
                         </button>
                       ))}
                     </div>
+
+                    <button
+                      type="button"
+                      aria-pressed={doc.materialRenderMode === 'pbr3d'}
+                      onClick={() => {
+                        const nextMode = doc.materialRenderMode === 'pbr3d' ? 'classic2d' : 'pbr3d';
+                        setDoc((p) => {
+                          const updated = { ...p, materialRenderMode: nextMode as 'classic2d' | 'pbr3d' };
+                          if (nextMode === 'pbr3d') prewarmPbrSprites(updated);
+                          return updated;
+                        });
+                      }}
+                      className="w-full mt-1.5 px-2.5 py-1.5 rounded-lg border flex items-center justify-between text-[10.5px] cursor-pointer transition-colors"
+                      style={{
+                        background: doc.materialRenderMode === 'pbr3d' ? 'var(--accent-indigo-soft)' : 'var(--paper-subtle)',
+                        borderColor: doc.materialRenderMode === 'pbr3d' ? 'rgba(74,98,116,0.45)' : 'var(--hairline)',
+                        color: doc.materialRenderMode === 'pbr3d' ? 'var(--accent-indigo)' : 'var(--ink-secondary)',
+                      }}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="font-medium">3D 实体材质</span>
+                        <span className="px-1 py-[1px] rounded text-[8.5px] font-semibold" style={{ background: 'rgba(74,98,116,0.14)', color: 'var(--accent-indigo)' }}>
+                          Beta
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-medium">
+                        {doc.materialRenderMode === 'pbr3d' ? '已开启' : '默认关闭'}
+                      </span>
+                    </button>
 
                     <SectionTitle
                       title={`和纸胶带配色（已选 ${activeWashiColors.length}）`}
@@ -1493,7 +1524,7 @@ export const RightInspector: React.FC = () => {
                   return (
                     <>
                       <SectionTitle
-                        title="3D 真实胶卷暗盒"
+                        title={doc.materialRenderMode === 'pbr3d' ? '胶卷暗盒（3D PBR Beta）' : '真实胶卷暗盒'}
                         right={
                           <button
                             type="button"
@@ -1508,6 +1539,7 @@ export const RightInspector: React.FC = () => {
                       <div className="grid grid-cols-3 gap-1.5">
                         {FILM_CARTRIDGE_PRESETS.map((spec) => {
                           const active = normCartridge === spec.id;
+                          const isPbr = doc.materialRenderMode === 'pbr3d';
                           return (
                             <button
                               key={spec.id}
@@ -1518,12 +1550,35 @@ export const RightInspector: React.FC = () => {
                               className={`y-chip relative flex flex-col items-center p-1.5 rounded-lg cursor-pointer border transition-colors ${active ? 'y-chip-selected' : 'bg-[var(--paper-subtle)] border-[var(--hairline)]'}`}
                             >
                               <div className="w-full h-[64px] flex items-center justify-center overflow-hidden rounded-md" style={{ background: 'linear-gradient(180deg, rgba(252,250,245,0.8) 0%, rgba(235,229,218,0.6) 100%)' }}>
-                                <img
-                                  alt={`${spec.brand} ${spec.name}`}
-                                  src={`/api/pbr/canister?stock=${encodeURIComponent(spec.id)}&lipSide=${(doc.film.canisterPlacement ?? 'end') === 'start' ? 'right' : 'left'}&w=320`}
-                                  className="h-[60px] w-auto object-contain drop-shadow-sm"
-                                  loading="lazy"
-                                />
+                                {isPbr ? (
+                                  <img
+                                    alt={`${spec.brand} ${spec.name}`}
+                                    src={`/api/pbr/canister?stock=${encodeURIComponent(spec.id)}&lipSide=${(doc.film.canisterPlacement ?? 'end') === 'start' ? 'right' : 'left'}&w=320`}
+                                    className="h-[60px] w-auto object-contain drop-shadow-sm"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <div
+                                    className="w-[38px] h-[52px] rounded-[3px] relative overflow-hidden shadow-sm border border-black/15 flex flex-col items-center justify-between py-1"
+                                    style={{ background: spec.swatch[0] }}
+                                  >
+                                    <div className="w-full h-[5px] bg-[#171513] absolute top-0 left-0" />
+                                    <div className="w-full h-[5px] bg-[#171513] absolute bottom-0 left-0" />
+                                    <div
+                                      className="text-[7px] font-bold tracking-tight mt-1.5 leading-none"
+                                      style={{ color: spec.id === 'fujiSuperia400' ? '#F7F6F0' : '#171411' }}
+                                    >
+                                      {spec.brand.slice(0, 6)}
+                                    </div>
+                                    <div
+                                      className="text-[11px] font-bold leading-none tabular"
+                                      style={{ color: spec.id === 'fujiSuperia400' ? '#F7F6F0' : spec.id === 'cinestill800t' ? '#B62A22' : '#171411' }}
+                                    >
+                                      {spec.iso}
+                                    </div>
+                                    <div className="w-[22px] h-[3px] rounded-full mb-1" style={{ background: spec.swatch[1] }} />
+                                  </div>
+                                )}
                               </div>
                               <div className="w-full text-center mt-1 leading-tight">
                                 <div className="text-[9.5px] font-semibold truncate">{spec.brand}</div>
@@ -1534,6 +1589,34 @@ export const RightInspector: React.FC = () => {
                           );
                         })}
                       </div>
+                      <button
+                        type="button"
+                        aria-pressed={doc.materialRenderMode === 'pbr3d'}
+                        onClick={() => {
+                          const nextMode = doc.materialRenderMode === 'pbr3d' ? 'classic2d' : 'pbr3d';
+                          setDoc((p) => {
+                            const updated = { ...p, materialRenderMode: nextMode as 'classic2d' | 'pbr3d' };
+                            if (nextMode === 'pbr3d') prewarmPbrSprites(updated);
+                            return updated;
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg border flex items-center justify-between text-[10.5px] cursor-pointer transition-colors"
+                        style={{
+                          background: doc.materialRenderMode === 'pbr3d' ? 'var(--accent-indigo-soft)' : 'var(--paper-subtle)',
+                          borderColor: doc.materialRenderMode === 'pbr3d' ? 'rgba(74,98,116,0.45)' : 'var(--hairline)',
+                          color: doc.materialRenderMode === 'pbr3d' ? 'var(--accent-indigo)' : 'var(--ink-secondary)',
+                        }}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="font-medium">3D 实体材质</span>
+                          <span className="px-1 py-[1px] rounded text-[8.5px] font-semibold" style={{ background: 'rgba(74,98,116,0.14)', color: 'var(--accent-indigo)' }}>
+                            Beta
+                          </span>
+                        </span>
+                        <span className="text-[10px] font-medium">
+                          {doc.materialRenderMode === 'pbr3d' ? '已开启' : '默认关闭'}
+                        </span>
+                      </button>
                       <ToggleRow
                         label="整幅单卷胶卷"
                         checked={!!doc.film.singleRoll}
@@ -1811,7 +1894,7 @@ export const RightInspector: React.FC = () => {
                     onChange={(showEmptyMonths) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, showEmptyMonths } }))}
                   />
                   <ToggleRow
-                    label="显示和历月名（睦月…師走）"
+                    label="附加传统和风月名（睦月…師走）"
                     checked={doc.calendar.showJapaneseMonths}
                     onChange={(showJapaneseMonths) => setDoc((p) => ({ ...p, calendar: { ...p.calendar, showJapaneseMonths } }))}
                   />

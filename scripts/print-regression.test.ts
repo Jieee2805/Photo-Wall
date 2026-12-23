@@ -414,7 +414,9 @@ test('JPEG maximum quality, measured covers and live video are priced independen
   const [trial]=exportSizes([square],{...opts,measured:{hdr:100.149,sdr:77.56}});
   assert.ok(Math.abs(trial.motion-106.7)<1);
   assert.equal(trial.cover,100.149);
-  const [limited]=exportSizes([square],{...opts,formats:[]});
+  const [fullDefault]=exportSizes([square],{...opts,formats:[]});
+  assert.equal(fullDefault.cover,max.hdr);
+  const [limited]=exportSizes([square],{...opts,formats:[],liveCoverMaxEdge:4096});
   assert.equal(limited.cover,max.hdr/4);
   const [long]=exportSizes([square],{...opts,seconds:6});
   assert.equal(long.motionVideo,max.motionVideo*2);
@@ -657,6 +659,177 @@ test('Native SceneKit Metal render-prop renders transparent RGBA canister and fa
     assert.equal(fasRaw.data[3],0);
     const fMid=(128*256+128)*4;
     assert.equal(fasRaw.data[fMid+3],255);
+  }finally{
+    fs.rmSync(tmpDir,{recursive:true,force:true});
+  }
+});
+
+test('v6 defaults keep 3D PBR Beta off, disable traditional JP month names, and remove literal Japan clichés from stickers',()=>{
+  const doc=createDefaultDocument();
+  assert.equal(doc.materialRenderMode,'classic2d');
+  assert.equal(doc.calendar.showJapaneseMonths,false);
+  assert.ok(!doc.zine.mastheadTitle.includes('旅の記録'));
+  assert.ok(!doc.calendar.yearTitle.includes('十二ヶ月暦'));
+
+  const banned=['新干线','NOZOMI','京都','旅の記憶','旅の手帳'];
+  for(const tpl of STICKER_TEMPLATES){
+    const blob=JSON.stringify(tpl);
+    for(const term of banned){
+      assert.ok(!blob.includes(term),`Sticker ${tpl.id} should not contain ${term}`);
+    }
+    const marks=stickerArt({
+      id:tpl.id,kind:tpl.kind,variant:tpl.variant,
+      x:1000,y:1000,width:600,height:260,rotation:0,zIndex:1,
+      title:tpl.title,subtitle:tpl.subtitle,body:tpl.body,
+      paperColor:tpl.paperColor,inkColor:tpl.inkColor,accentColor:tpl.accentColor,
+    });
+    assert.ok(marks.length>0);
+    if(tpl.variant==='flight'||tpl.variant==='museum'){
+      assert.equal(marks[0].kind,'polygon');
+      assert.ok((marks[0].points?.length??0)>=40);
+    }
+  }
+  assert.ok(STICKER_TEMPLATES.some(t=>t.variant==='filmLabel'));
+  assert.ok(!STICKER_TEMPLATES.some(t=>t.variant==='shinkansen'));
+});
+
+test('Apple Live Photo (.livp) preserves full-res ISO HDR Gain Map for BOTH HEIC and JPEG with matching Live metadata',async()=>{
+  const libDir='/Users/jie/Pictures/2026';
+  if(!fs.existsSync(libDir))return;
+  const sampleJpg=fs.readdirSync(libDir).find(f=>/\.jpe?g$/i.test(f));
+  if(!sampleJpg)return;
+  const srcPath=path.join(libDir,sampleJpg);
+
+  const tmpDir=path.join(process.cwd(),'.yohaku-cache','test_livp_'+process.pid);
+  fs.mkdirSync(tmpDir,{recursive:true});
+  try{
+    // Scan the sample real HDR photo to get exact metadata & mp4Offset if live
+    const scanOut=execFileSync('./native/bin/yohaku-engine',['scan'],{
+      input:JSON.stringify({paths:[srcPath],cacheDir:tmpDir,thumbSize:320}),
+      encoding:'utf8',
+    });
+    const asset=JSON.parse(scanOut)[0];
+    assert.ok(asset?.isHDR,'Sample photo should be HDR');
+
+    const baseManifest=(outPath:string,fmt:string)=>({
+      styleId:'standard',
+      materialRenderMode:'classic2d',
+      arrangement:'chronological',
+      seed:1,
+      logicalWidth:1200,
+      logicalHeight:900,
+      exportScale:1.0,
+      tileRect:{x:0,y:0,width:1200,height:900},
+      outputPath:outPath,
+      format:fmt,
+      quality:0.92,
+      useHDR:true,
+      standard:{gap:0,padding:0,cornerRadius:0,bgColor:'#111111',borderWidth:0,borderColor:'#FFFFFF',tileShape:'rect'},
+      photowall:{mountMode:'wall',surface:'warmFelt',surfaceTint:'#EDE6DA',surfaceTextureStrength:0.5,vignetteStrength:0,density:0,scaleVariance:0,rotationJitter:0,frame:'borderless',frameMix:false,frameBorderWidth:1,frameColor:'#FFFFFF',polaroidCaption:false,fastener:'none',fastenerMix:false,fastenerColor:'#FFFFFF',washiPalette:[],shadowElevation:0,shadowSoftness:0.5,shadowWarmth:0.5,lightAngle:132,komorebi:false,komorebiStrength:0},
+      film:{style:'kodak35',subMode:'strip35',orientation:'horizontal',stockColor:'obsidian',stripGap:10,frameGap:6,showSprockets:false,showEdgeCodes:false,showExifStamp:false,filmLabel:'TEST',rowsPerSheet:1,heroGreasePencil:false},
+      zine:{bgColor:'#F7F4ED',accentColor:'#6E7D71',gap:10,margin:10,showMasthead:false,showChapterHeaders:false,mastheadTitle:'',mastheadSubtitle:'',heroFrequency:1},
+      tone:{preset:'original',strength:0.5,exposure:0,liftShadows:0,softContrast:0,warmth:0,hdrEnabled:true,hdrHeadroom:3.0},
+      stamp:{enabled:false,title:'',subtitle:'',position:'bottom-right',showStats:false,style:'minimal',scale:1,inkColor:'#000000'},
+      totalPhotosCount:1,totalHDRCount:1,totalLiveCount:asset.isLive?1:0,
+      assets:[asset],
+      placed:[{photoId:asset.id,x:600,y:450,width:1200,height:900,rotation:0,zIndex:1,cropX:0,cropY:0,cropZoom:1,isHero:false,hidden:false,decorSeed:1}],
+      decorations:[],
+    });
+
+    const heicCover=path.join(tmpDir,'cover.heic');
+    const jpgCover=path.join(tmpDir,'cover.jpg');
+    const heicMan=path.join(tmpDir,'m_heic.json');
+    const jpgMan=path.join(tmpDir,'m_jpg.json');
+    fs.writeFileSync(heicMan,JSON.stringify(baseManifest(heicCover,'hdr-heic')));
+    fs.writeFileSync(jpgMan,JSON.stringify(baseManifest(jpgCover,'uhdr-jpeg')));
+    execFileSync('./native/bin/yohaku-engine',['render-scene',heicMan]);
+    execFileSync('./native/bin/yohaku-engine',['render-scene',jpgMan]);
+
+    const rawMov=path.join(tmpDir,'clip.mov');
+    const liveMan=path.join(tmpDir,'m_live.json');
+    fs.writeFileSync(liveMan,JSON.stringify({
+      scene:baseManifest(rawMov,'sdr-png'),
+      videoWidth:640,videoHeight:480,fps:15,durationSec:1.5,
+      choreography:'sync',transfer:'hlg',useHDR:true,
+      tempDir:path.join(tmpDir,'clips'),outputPath:rawMov,
+    }));
+    execFileSync('./native/bin/yohaku-engine',['render-live',liveMan]);
+
+    for(const [fmt,cover,ext] of [['heic',heicCover,'heic'],['jpeg',jpgCover,'jpg']] as const){
+      const livpPath=path.join(tmpDir,`out_${fmt}.livp`);
+      const pkgMan=path.join(tmpDir,`pkg_${fmt}.json`);
+      const assetId=fmt==='heic'?'11111111-2222-3333-4444-555555555555':'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';
+      fs.writeFileSync(pkgMan,JSON.stringify({
+        stillPath:cover,stillFormat:fmt,movPath:rawMov,outputLivpPath:livpPath,quality:0.92,assetIdentifier:assetId,
+      }));
+      execFileSync('./native/bin/yohaku-engine',['package-apple-live',pkgMan]);
+      assert.ok(fs.existsSync(livpPath));
+
+      const entries=execFileSync('/usr/bin/unzip',['-Z1',livpPath],{encoding:'utf8'}).trim().split('\n').filter(Boolean);
+      assert.equal(entries.length,2,`Expected 2 entries in .livp for ${fmt}`);
+      assert.ok(entries.includes(`out_${fmt}.${ext}`),`Missing still ${ext} in ${entries}`);
+      assert.ok(entries.includes(`out_${fmt}.mov`),`Missing mov in ${entries}`);
+
+      const exDir=path.join(tmpDir,`ex_${fmt}`);
+      fs.mkdirSync(exDir,{recursive:true});
+      execFileSync('/usr/bin/unzip',['-q','-o',livpPath,'-d',exDir]);
+      const probeScript=`
+import Foundation
+import ImageIO
+import AVFoundation
+import CoreMedia
+let stillURL = URL(fileURLWithPath: "${path.join(exDir,`out_${fmt}.${ext}`)}")
+let movURL = URL(fileURLWithPath: "${path.join(exDir,`out_${fmt}.mov`)}")
+let src = CGImageSourceCreateWithURL(stillURL as CFURL, nil)!
+let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as! [String: Any]
+let apple = props[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any]
+let m17 = apple?["17"] as? String ?? ""
+let gm = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+  || CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+let headroom = props[kCGImagePropertyExifAuxDictionary as String]
+let a = AVURLAsset(url: movURL)
+let sem = DispatchSemaphore(value: 0)
+var cid = ""
+var hasStillMeta = false
+var isHLG = false
+Task {
+  let meta = (try? await a.load(.metadata)) ?? []
+  for item in meta {
+    if item.identifier == .quickTimeMetadataContentIdentifier {
+      cid = (try? await item.load(.stringValue)) ?? ""
+    }
+  }
+  let mTracks = (try? await a.loadTracks(withMediaType: .metadata)) ?? []
+  for t in mTracks {
+    let fds = (try? await t.load(.formatDescriptions)) ?? []
+    for fd in fds {
+      let s = String(describing: CMMetadataFormatDescriptionGetIdentifiers(fd))
+      if s.contains("still-image-time") { hasStillMeta = true }
+    }
+  }
+  let vTracks = (try? await a.loadTracks(withMediaType: .video)) ?? []
+  if let vt = vTracks.first, let fd = (try? await vt.load(.formatDescriptions))?.first {
+    if let exts = CMFormatDescriptionGetExtensions(fd) as? [String: Any] {
+      let tf = String(describing: exts["CVImageBufferTransferFunction"] ?? "")
+      if tf.contains("HLG") { isHLG = true }
+    }
+  }
+  print("\\(gm)|\\(m17)|\\(cid)|\\(hasStillMeta)|\\(isHLG)")
+  _ = headroom
+  sem.signal()
+}
+sem.wait()
+`;
+      const probePath=path.join(tmpDir,`probe_${fmt}.swift`);
+      fs.writeFileSync(probePath,probeScript);
+      const res=execFileSync('swift',[probePath],{encoding:'utf8'}).trim();
+      const [gmStr,m17,cid,hasStill,isHLG]=res.split('|');
+      assert.equal(gmStr,'true',`${fmt} cover must retain ISO/HDR Gain Map (${res})`);
+      assert.equal(m17,assetId,`${fmt} MakerApple[17] mismatch (${res})`);
+      assert.equal(cid,assetId,`${fmt} MOV content.identifier mismatch (${res})`);
+      assert.equal(hasStill,'true',`${fmt} MOV must contain still-image-time track (${res})`);
+      assert.equal(isHLG,'true',`${fmt} MOV must be HLG HDR (${res})`);
+    }
   }finally{
     fs.rmSync(tmpDir,{recursive:true,force:true});
   }

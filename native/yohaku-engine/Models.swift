@@ -343,6 +343,7 @@ struct RenderOutputTarget: Codable {
 
 struct RenderSceneManifest: Codable {
     let styleId: String
+    let materialRenderMode: String?
     let arrangement: String?
     let seed: Int
     let logicalWidth: Double
@@ -413,11 +414,13 @@ struct PackageMotionRequest: Codable {
 }
 
 struct PackageAppleLiveRequest: Codable {
-    let heicPath: String
+    let stillPath: String
+    let stillFormat: String?
     let movPath: String
-    let outputHeicPath: String
-    let outputMovPath: String
+    let outputLivpPath: String
+    let quality: Double?
     let assetIdentifier: String?
+    let stillTimeSec: Double?
 }
 
 struct StitchHDRTile: Codable {
@@ -447,6 +450,7 @@ struct RenderPropRequest: Codable {
     let fastenerType: String? // "brassPin" | "corkPin" | "woodPushPin" | "mapPin" | "fineNail" | "woodenPeg" | "clip"
     let lightAngle: Double?   // degrees 0..360
     let colorHex: String?
+    let variant: Int?         // 0..3 organic insertion angle variant
     let width: Int
     let height: Int
     let outputPath: String

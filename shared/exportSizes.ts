@@ -27,8 +27,9 @@ export function videoDimensions({width,height}:Rect,edge:number){
 export function exportSizes(slices:Rect[],settings:{
   quality:number;edge:number;seconds:number;hdr:boolean;motionSDR:boolean;
   formats:StaticExportFormat[];measured?:JpegMeasurement;
+  appleCoverFormat?:'heic'|'jpeg';liveCoverMaxEdge?:number|null;
 }){
-  const {quality,edge,hdr,motionSDR,formats}=settings;
+  const {quality,edge,hdr,motionSDR,formats,appleCoverFormat='heic',liveCoverMaxEdge=null}=settings;
   const seconds=Math.max(1.5,Math.min(8,settings.seconds));
   return slices.map(rect=>{
     const {width,height}=rect,mp=width*height/1e6;
@@ -40,11 +41,14 @@ export function exportSizes(slices:Rect[],settings:{
     const motionVideo=hdr&&!motionSDR?pq:sdrVideo;
     const measured=slices.length===1?settings.measured:undefined;
     const full={...stillSizes(mp,quality),...measured};
-    const scale=Math.min(1,4096/Math.max(width,height));
-    const small=scale===1?full:stillSizes(mp*scale*scale,quality);
-    const reuse=hdr&&formats.includes('uhdr-jpeg');
-    const cover=hdr?(reuse?full.hdr:small.hdr):small.sdr;
-    const appleCover=formats.includes('hdr-heic')?full.heic:small.heic;
+    const cap=liveCoverMaxEdge&&liveCoverMaxEdge>0?liveCoverMaxEdge:Math.max(width,height);
+    const scale=Math.min(1,cap/Math.max(width,height));
+    const coverSizes=scale===1?full:stillSizes(mp*scale*scale,quality);
+    const reuse=scale===1&&hdr&&formats.includes('uhdr-jpeg');
+    const cover=hdr?(reuse?full.hdr:coverSizes.hdr):coverSizes.sdr;
+    const appleCover=appleCoverFormat==='jpeg'
+      ?(hdr?(scale===1&&formats.includes('uhdr-jpeg')?full.hdr:coverSizes.hdr):coverSizes.sdr)
+      :(scale===1&&formats.includes('hdr-heic')?full.heic:coverSizes.heic);
     return {...full,pq,sdrVideo,cover,motionVideo,motion:cover+motionVideo,
       apple:appleCover+(hdr?pq:sdrVideo),measuredCover:!!measured&&(reuse||scale===1)};
   });

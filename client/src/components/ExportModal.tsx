@@ -36,6 +36,11 @@ export const ExportModal: React.FC = () => {
   const [motionSDR,setMotionSDR]=useState(false);
   const [playbackEV,setPlaybackEV]=useState(0);
   const [videoTransfer, setVideoTransfer] = useState<'pq' | 'hlg'>('pq');
+  const [appleLiveCoverFormat, setAppleLiveCoverFormat] = useState<'heic' | 'jpeg'>('heic');
+  const [liveCoverMaxEdge, setLiveCoverMaxEdge] = useState<number | null>(null);
+  const [importingPath, setImportingPath] = useState<string | null>(null);
+  const [importDone, setImportDone] = useState<Record<string, boolean>>({});
+  const showToast = useStudioStore((s) => s.showToast);
 
   const [jobState, setJobState] = useState<ExportProgressEvent | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -116,6 +121,8 @@ export const ExportModal: React.FC = () => {
           videoDurationSec,
           videoChoreography,
           videoTransfer, motionSDR, playbackEV,
+          appleLiveCoverFormat,
+          liveCoverMaxEdge,
           selectedSliceIndices:
             doc.slice.enabled && slices.length > 1 && selectedSliceIndices.length > 0 && selectedSliceIndices.length < slices.length
               ? selectedSliceIndices
@@ -161,6 +168,25 @@ export const ExportModal: React.FC = () => {
     });
   };
 
+  const importToPhotos = async (targetPath: string) => {
+    setImportingPath(targetPath);
+    try {
+      const res = await fetch('/api/system/import-photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '导入失败');
+      setImportDone((prev) => ({ ...prev, [targetPath]: true }));
+      showToast('已将实况照片导入 macOS「照片」App');
+    } catch (err: any) {
+      showToast(err?.message || '导入 macOS 照片失败');
+    } finally {
+      setImportingPath(null);
+    }
+  };
+
   const isRunning = isStarting || jobState?.status === 'running' || jobState?.status === 'queued';
   const formatBytes = (b: number) => {
     if (b >= 1e9) return `${(b / 1e9).toFixed(2)} GB`;
@@ -170,7 +196,8 @@ export const ExportModal: React.FC = () => {
 
   const est = dims.estimatedSizes;
   const sizes=exportSizes(slices,{quality:jpegQuality,edge:videoMaxEdgePx,seconds:videoDurationSec,
-    hdr:doc.tone.hdrEnabled,motionSDR,formats:staticFormats,measured});
+    hdr:doc.tone.hdrEnabled,motionSDR,formats:staticFormats,measured,
+    appleCoverFormat:appleLiveCoverFormat,liveCoverMaxEdge});
   const range=(key:'hdr'|'sdr'|'heic'|'motion'|'apple'|'pq'|'sdrVideo')=>{
     const values=sizes.map(s=>s[key]);
     if(measured&&(key==='hdr'||key==='sdr'))return '试编码 '+formatBytes(values[0]*1e6);
@@ -207,11 +234,15 @@ export const ExportModal: React.FC = () => {
     },
   ];
 
-  const motionCoverNote = doc.tone.hdrEnabled && staticFormats.includes('uhdr-jpeg') ? '复用全尺寸静图封面' : '4K 适配封面';
-  const appleCoverNote = staticFormats.includes('hdr-heic') ? '复用全尺寸 HEIC 封面' : '4K 适配封面';
+  const coverResNote = liveCoverMaxEdge ? `${Math.round(liveCoverMaxEdge / 1024)}K 封面` : '与画布一致原分辨率';
+  const motionCoverNote = !liveCoverMaxEdge && doc.tone.hdrEnabled && staticFormats.includes('uhdr-jpeg')
+    ? '复用全尺寸静图封面'
+    : coverResNote;
+  const appleFmtLabel = appleLiveCoverFormat === 'jpeg' ? 'JPEG (.jpg)' : 'HEIF (.heic)';
+  const appleCoverNote = `${appleFmtLabel} · ${coverResNote} · 单文件无散落 .mov`;
   const liveOptions: Array<[LiveExportFormat, string, string, string]> = [
-    ['motion-jpg', '小米 / 安卓动态照片 (.jpg)', `${motionCoverNote} + MP4 实况`, range('motion')],
-    ['apple-live', 'Apple 实况照片 (.heic + .mov)', `${appleCoverNote} · 隔空投送自动识别`, range('apple')],
+    ['motion-jpg', '小米 / 安卓动态照片 (.jpg)', `${motionCoverNote} + 内嵌 MP4 实况`, range('motion')],
+    ['apple-live', 'Apple 实况照片 (.livp 单文件)', appleCoverNote, range('apple')],
     ['video-hdr-mp4', '10-bit HDR 动态视频 (.mp4)', 'HEVC Main10 BT.2020 广色域', range('pq')],
     ['video-sdr-mp4', '高兼容动态视频 (.mp4)', 'H.264 Rec.709 朋友圈直发', range('sdrVideo')],
   ];
@@ -493,6 +524,52 @@ export const ExportModal: React.FC = () => {
                   <input aria-label="播放曝光" className="y-slider flex-1" type="range" min={-1} max={1} step={0.1} value={playbackEV} onChange={(e) => setPlaybackEV(+e.target.value)} />
                   <span className="tabular shrink-0">{playbackEV.toFixed(1)} EV · 仅影响视频</span>
                 </label>
+                {(liveFormats.includes('apple-live') || liveFormats.includes('motion-jpg')) && (
+                  <div className="col-span-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1" style={{ borderTop: '1px solid var(--hairline)' }}>
+                    <div>
+                      <div className="mb-1" style={{ color: 'var(--ink-muted)' }}>实况封面分辨率</div>
+                      <select
+                        value={liveCoverMaxEdge ?? 0}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setLiveCoverMaxEdge(v > 0 ? v : null);
+                        }}
+                        className="w-full h-[28px] rounded-md px-1.5"
+                        style={{ background: 'var(--paper-surface)', border: '1px solid var(--hairline-strong)' }}
+                      >
+                        <option value={0}>与画布一致（原分辨率，超 12K 自动分块）</option>
+                        <option value={8192}>8K 上限（8192 px）</option>
+                        <option value={4096}>4K 轻量（4096 px）</option>
+                      </select>
+                    </div>
+                    {liveFormats.includes('apple-live') && (
+                      <div>
+                        <div className="mb-1" style={{ color: 'var(--ink-muted)' }}>Apple 实况封面格式</div>
+                        <div className="grid grid-cols-2 gap-1">
+                          {([['heic', 'HEIF (.heic)'], ['jpeg', 'JPEG (.jpg)']] as const).map(([fmt, label]) => {
+                            const active = appleLiveCoverFormat === fmt;
+                            return (
+                              <button
+                                key={fmt}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => setAppleLiveCoverFormat(fmt)}
+                                className={`y-chip h-[28px] rounded-md text-[10.5px] font-medium cursor-pointer border ${active ? 'y-chip-selected' : 'bg-[var(--paper-surface)] border-[var(--hairline-strong)]'}`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {liveFormats.includes('apple-live') && (
+                      <div className="col-span-full text-[10px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+                        HEIF 与 JPEG 均完整保留 ISO 21496-1 真 HDR Gain Map，并与 HLG 实况视频封包为单个 <strong>.livp</strong> 文件（不再分开导出散落 .mov）；完成后也可一键导入 macOS「照片」App。
+                      </div>
+                    )}
+                  </div>
+                )}
                 {liveFormats.includes('motion-jpg')&&doc.tone.hdrEnabled&&<label className="col-span-full flex gap-2 items-center">
                   <input type="checkbox" checked={motionSDR} onChange={e=>setMotionSDR(e.target.checked)}/>
                   安卓兼容播放 · 保留 HDR 封面，内嵌 SDR 视频。手机长按变暗时可试用。
@@ -567,13 +644,31 @@ export const ExportModal: React.FC = () => {
                             {f.playback.animated<f.playback.candidates?' · 未解码的保留静帧':''}</div>}
                         </div>
                       </div>
-                      <button
-                        className="y-btn y-btn-ghost h-[24px] px-2 text-[10.5px] shrink-0"
-                        onClick={() => reveal(f.path)}
-                      >
-                        <FolderOpen className="w-3 h-3" />
-                        定位
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {f.format === 'apple-live' && (
+                          <button
+                            className="y-btn y-btn-subtle h-[24px] px-2 text-[10.5px] shrink-0"
+                            disabled={importingPath === f.path || importDone[f.path]}
+                            onClick={() => importToPhotos(f.path)}
+                          >
+                            {importingPath === f.path ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : importDone[f.path] ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Sparkles className="w-3 h-3" />
+                            )}
+                            {importDone[f.path] ? '已导入照片' : '导入照片 App'}
+                          </button>
+                        )}
+                        <button
+                          className="y-btn y-btn-ghost h-[24px] px-2 text-[10.5px] shrink-0"
+                          onClick={() => reveal(f.path)}
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          定位
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

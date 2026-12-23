@@ -100,6 +100,13 @@ struct YohakuEngineMain {
                 let req = try JSONDecoder().decode(PackageAppleLiveRequest.self, from: data)
                 try await MotionPhotoParser.packageAppleLivePhoto(request: req)
 
+            case "import-live-photo":
+                guard args.count >= 3 else {
+                    fputs("Usage: yohaku-engine import-live-photo <livpPath>\n", stderr)
+                    exit(1)
+                }
+                try await MotionPhotoParser.importLivePhotoToPhotos(livpPath: args[2])
+
             case "stitch-gainmap":
                 guard args.count >= 3 else {
                     fputs("Usage: yohaku-engine stitch-gainmap <reqJsonPath>\n", stderr)

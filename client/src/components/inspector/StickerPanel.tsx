@@ -14,8 +14,8 @@ const VARIANT_OPTIONS: Record<CanvasSticker['kind'], Array<[string, string]>> = 
   ],
   ticket: [
     ['flight', '登机牌'],
-    ['shinkansen', '新干线'],
-    ['museum', '美术馆票'],
+    ['filmLabel', '胶卷档案签'],
+    ['museum', '展厅入场券'],
   ],
   stamp: [
     ['hanko', '朱红印章'],

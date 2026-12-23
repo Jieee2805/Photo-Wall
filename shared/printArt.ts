@@ -38,10 +38,15 @@ export function filmArt(d:DecorativeLine, cfg:CollageDocument['film']) {
     const count=Math.max(1,Math.round(bodyW/(rim*.82)));
     for(let i=0;i<count;i++){
       const px=bodyStart+(i+.5)*bodyW/count-pw/2, py=y(.32)-ph/2;
+      if(cfg.lightboxGlow){
+        // Warm luminous backlit halation bleeding around punched KS-1870 sprocket openings
+        box(px-.18*rim,py-.18*rim,pw+.36*rim,ph+.36*rim,'#fff4cf',.14,ph*.55);
+        box(px-.09*rim,py-.09*rim,pw+.18*rim,ph+.18*rim,'#fff9e4',.28,ph*.38);
+      }
       // Beveled KS-1870 punched rim shadow + bright acetate cut lip
       box(px-.042*rim,py-.054*rim,pw+.084*rim,ph+.108*rim,'#050403',.78,ph*.25,'#ccbca0');
-      box(px-.012*rim,py+.018*rim,pw+.024*rim,ph+.018*rim,'#fff8eb',.34,ph*.21);
-      box(px,py,pw,ph,stock.sprocketCut,1,ph*.2,cfg.lightboxGlow?'#fffdf7':stock.sprocketCut);
+      box(px-.012*rim,py+.018*rim,pw+.024*rim,ph+.018*rim,'#fff8eb',cfg.lightboxGlow?.48:.26,ph*.21);
+      box(px,py,pw,ph,cfg.lightboxGlow?'#fffef9':stock.sprocketCut,1,ph*.2,cfg.lightboxGlow?'#fff7db':stock.sprocketCut);
     }
   }
   // All ink lives in the inner lane, perforations occupy only the outer 56%.
@@ -49,6 +54,10 @@ export function filmArt(d:DecorativeLine, cfg:CollageDocument['film']) {
   for(const fp of f){
     const x=v?fp.y-d.y:fp.x-d.x, span=v?fp.h:fp.w;
     box(x-rim*.053,rim*.947,span+rim*.106,h-rim*1.894,stock.frameBg,.9,rim*.04);
+    if(cfg.lightboxGlow){
+      // Luminous backlit rebate hairline inside each frame aperture
+      box(x-rim*.02,rim*.975,span+rim*.04,h-rim*1.95,'#fff9e8',.22,rim*.03,'#fff6d6');
+    }
     if(cfg.showEdgeCodes) type(d.label ?? '',x+span*.322,center,span*.59,fs,ink,'mono',.95);
     if(cfg.showFrameNumbers){
       type(String(fp.num).padStart(2,'0')+(holes?'A':''),x+span*.5,h-center,span*.49,fs*1.08,ink);
@@ -101,8 +110,8 @@ export function decorationArt(doc:CollageDocument,d:DecorativeLine,photos:PhotoA
       line(c+dx*w*.355,c+dy*w*.355,c+dx*w*r,c+dy*w*r,ink,w*(i%6?.005:.012),.73);
     }
     for(const y of [.397,.595])line(.233*w,y*w,.767*w,y*w,ink,w*.01,.85);
-    type('郵　便',c,.315*w,w*.35,w*.083,ink,'serif',.89);
-    type(d.label??'記憶',c,c,w*.54,w*.128,ink,'boldMincho',.94);
+    type('记　念',c,.315*w,w*.35,w*.083,ink,'serif',.89);
+    type(d.label??'拾光',c,c,w*.54,w*.128,ink,'boldMincho',.94);
     type(d.sublabel??'YOHAKU',c,.676*w,w*.42,w*.064,ink,'mono',.92);
     return art;
   }
@@ -137,7 +146,7 @@ export function decorationArt(doc:CollageDocument,d:DecorativeLine,photos:PhotoA
       type(cnt,w-padX-fsNum*.46,headerH*.48,fsNum,fsNum*.40,accent,'mono',.82);
     }
     if((d.frameCount??0)===0){
-      type('余白 · 静かな月',w*.5,headerH+(h-headerH)*.5,w*.8,Math.min(28,Math.min(w,h)*.06),ink,face,.22);
+      type('余白 · 留白',w*.5,headerH+(h-headerH)*.5,w*.8,Math.min(28,Math.min(w,h)*.06),ink,face,.22);
     }
     return art;
   }

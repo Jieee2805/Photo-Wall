@@ -154,7 +154,8 @@ export function drawFastener(
   ox: number, oy: number, ow: number, oh: number,
   ix: number, iy: number, iw: number, ih: number,
   fastener: FastenerId, colorHex: string, tapeVariant: number,
-  lightAngleDeg: number, decorSeed: number
+  lightAngleDeg: number, decorSeed: number,
+  usePbr3D = false
 ) {
   if (fastener === 'none') return;
   const rng = mulberry32(decorSeed ^ 0xfa57e4);
@@ -200,7 +201,8 @@ export function drawFastener(
       const py = oy+1.15*r;
       const tr = ctx.getTransform();
       const s = r * FASTENER_PIN_SPRITE_SCALE;
-      const pbr = getFastenerPBRImage(fastener, lightAngleDeg, colorHex, s * Math.hypot(tr.a, tr.b));
+      const variant = Math.abs(decorSeed) % 4;
+      const pbr = usePbr3D ? getFastenerPBRImage(fastener, lightAngleDeg, colorHex, s * Math.hypot(tr.a, tr.b), variant) : null;
       if (pbr) {
         ctx.drawImage(pbr, px - s * 0.5, py - s * 0.5, s, s);
       } else {
@@ -214,10 +216,11 @@ export function drawFastener(
       const unit = Math.max(peg ? 6.5 : 8, shortSide * (peg ? 0.076 : 0.092));
       const cx = ox + ow * (0.5 + (rng() - 0.5) * 0.13);
       const cy = oy + unit * 0.20;
-      const rot = (rng() - 0.5) * 9;
+      const rot = (rng() - 0.5) * 28;
       const tr = ctx.getTransform();
       const s = unit * FASTENER_CLAMP_SPRITE_SCALE;
-      const pbr = getFastenerPBRImage(fastener, lightAngleDeg, colorHex, s * Math.hypot(tr.a, tr.b));
+      const variant = Math.abs(decorSeed) % 4;
+      const pbr = usePbr3D ? getFastenerPBRImage(fastener, lightAngleDeg, colorHex, s * Math.hypot(tr.a, tr.b), variant) : null;
       if (pbr) {
         ctx.save();
         ctx.translate(cx, cy);
@@ -607,7 +610,18 @@ export function renderUnderlayCanvas(
     fillSurface('plaster', doc.gallery.wallColor, 0.28);
   } else if (doc.styleId === 'film') {
     const isLight = doc.film.stockColor === 'ivoryLight' || doc.film.style === 'slideMount';
-    fillSurface('washi', isLight ? '#F6F3EC' : '#EBE7DF', 0.28);
+    if (doc.film.lightboxGlow && !isLight) {
+      // Luminous backlit analog glass light-table surface
+      const lg = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.12, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.62);
+      lg.addColorStop(0, '#FFFDF9');
+      lg.addColorStop(0.45, '#FCF7EA');
+      lg.addColorStop(0.82, '#F1EADB');
+      lg.addColorStop(1, '#E4DBCA');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      fillSurface('washi', isLight ? '#F6F3EC' : '#E5E0D7', 0.34);
+    }
   } else if (doc.styleId === 'zine') {
     fillSurface('washi', doc.zine.bgColor, 0.28);
   } else if (doc.styleId === 'calendar') {
@@ -643,7 +657,22 @@ export function renderUnderlayCanvas(
         const sx=v?d.x:d.x+lead,sy=v?d.y+lead:d.y;
         const sw=v?d.width:Math.max(0,d.width-lead-tail);
         const sh=v?Math.max(0,d.height-lead-tail):d.height;
-        if(sw>0&&sh>0)drawFastShadow(ctx,sx,sy,sw,sh,0,4,9,.23);
+        if(sw>0&&sh>0){
+          if(doc.film.lightboxGlow){
+            // Luminous warm backlit bleed glowing outward around the dark acetate film strip perimeter
+            ctx.save();
+            ctx.fillStyle='#1E1D1B';
+            ctx.shadowColor='rgba(255,248,218,0.88)';
+            ctx.shadowBlur=Math.max(8,26*scale);
+            ctx.shadowOffsetX=0;
+            ctx.shadowOffsetY=0;
+            ctx.fillRect(sx,sy,sw,sh);
+            ctx.restore();
+            drawFastShadow(ctx,sx,sy,sw,sh,0,2,5,.15);
+          }else{
+            drawFastShadow(ctx,sx,sy,sw,sh,0,4,9,.26);
+          }
+        }
       }
       ctx.translate(d.x,d.y);
       if(d.rotation){
@@ -669,8 +698,31 @@ export function renderUnderlayCanvas(
       const id=d.kind==='poster'?art[0]?.photoId:undefined;
       const photo=id&&opts.drawPhotos&&photoById[id]?imagePyramid.getBestImage(id,Math.max(d.width,d.height)*scale,opts.forceOriginal):null;
       drawPrint(ctx,art,photo);
+      if((d.kind==='filmStrip'||d.kind==='contactFrame')&&doc.film.lightboxGlow&&d.sprocketSide==='both'&&d.framePositions?.length){
+        // Real GPU-blurred warm halation bloom radiating around every KS-1870 sprocket opening
+        const v=d.orientation==='vertical',w=v?d.height:d.width,h=v?d.width:d.height;
+        const fp0=d.framePositions[0];
+        const rim=(h-(v?fp0.w:fp0.h))*0.5;
+        const ph=rim*0.39*(doc.film.perforationScale??1),pw=ph*0.78;
+        const bStart=d.leadWidth??0,bEnd=w-(d.tailWidth??0),bW=Math.max(1,bEnd-bStart);
+        const count=Math.max(1,Math.round(bW/(rim*0.82)));
+        ctx.save();
+        ctx.shadowColor='rgba(255,246,210,0.92)';
+        ctx.shadowBlur=Math.max(3,rim*0.32*scale);
+        ctx.fillStyle='#FFFDF7';
+        for(const sign of [0,1]){
+          const py=(sign?h-rim*0.32:rim*0.32)-ph*0.5;
+          for(let i=0;i<count;i++){
+            const px=bStart+(i+0.5)*bW/count-pw*0.5;
+            ctx.beginPath();
+            ctx.roundRect(px,py,pw,ph,ph*0.2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
       if((d.kind==='filmStrip'||d.kind==='contactFrame')&&(d.leadWidth||d.tailWidth)){
-        drawFilmHardware(ctx,d,doc.film,scale);
+        drawFilmHardware(ctx,d,doc.film,scale,doc.materialRenderMode==='pbr3d');
       }
       ctx.restore();
     } else if (d.kind === 'seasonLabel') {
@@ -821,7 +873,7 @@ export function drawWallFastener(ctx: CanvasRenderingContext2D, doc: CollageDocu
     ctx.save();ctx.translate(offset*item.width,0);
     drawFastener(ctx, x, y, item.width, item.height, x + inner.x, y + inner.y, inner.w, inner.h,
     item.fastenerOverride ?? wall.fastener, item.fastenerColorOverride ?? wall.fastenerColor,
-    fix?0:item.tapeVariant ?? 0, wall.lightAngle, item.decorSeed ?? 12345);
+    fix?0:item.tapeVariant ?? 0, wall.lightAngle, item.decorSeed ?? 12345, doc.materialRenderMode === 'pbr3d');
     ctx.restore();
   }
 }
@@ -920,19 +972,30 @@ export function renderForegroundChromeCanvas(
       ctx.translate(st.x, st.y);
       ctx.rotate((st.rotation * Math.PI) / 180);
       ctx.translate(-st.width * 0.5, -st.height * 0.5);
+      const marks = stickerArt(st);
       if (stickerNeedsShadow(st)) {
+        const isVellum = st.variant === 'vellum';
         ctx.save();
-        ctx.shadowColor = 'rgba(32,24,16,0.22)';
-        ctx.shadowBlur = Math.max(3, 12 * scale);
+        ctx.shadowColor = isVellum ? 'rgba(32,24,16,0.11)' : 'rgba(32,24,16,0.22)';
+        ctx.shadowBlur = Math.max(3, (isVellum ? 8 : 12) * scale);
         ctx.shadowOffsetX = 1.5 * scale;
-        ctx.shadowOffsetY = 4.5 * scale;
+        ctx.shadowOffsetY = (isVellum ? 2.5 : 4.5) * scale;
         ctx.fillStyle = st.paperColor && st.paperColor !== 'transparent' ? st.paperColor : '#FCF9F2';
         ctx.beginPath();
-        ctx.roundRect(0, 0, st.width, st.height, Math.min(st.width, st.height) * 0.03);
+        const first = marks[0];
+        if (first?.kind === 'polygon' && first.points && first.points.length >= 6) {
+          ctx.moveTo(first.points[0], first.points[1]);
+          for (let pi = 2; pi < first.points.length; pi += 2) {
+            ctx.lineTo(first.points[pi], first.points[pi + 1]);
+          }
+          ctx.closePath();
+        } else {
+          ctx.roundRect(0, 0, st.width, st.height, Math.min(st.width, st.height) * 0.03);
+        }
         ctx.fill();
         ctx.restore();
       }
-      drawPrint(ctx, stickerArt(st));
+      drawPrint(ctx, marks);
       ctx.restore();
     }
   }

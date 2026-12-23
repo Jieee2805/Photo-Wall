@@ -4,7 +4,7 @@ import path from 'node:path';
 import { normalizeFilmCartridge } from '../shared/palettes';
 import { CACHE_DIR, NATIVE_BIN, runOneShot } from './photoLibrary';
 
-const PBR_CACHE_DIR = path.join(CACHE_DIR, 'pbr-props', 'v1');
+const PBR_CACHE_DIR = path.join(CACHE_DIR, 'pbr-props', 'v2');
 const ALLOWED_FASTENERS = new Set([
   'brassPin',
   'corkPin',
@@ -84,19 +84,22 @@ export async function getFastenerPropPath(
   rawType: string,
   rawAngle: number,
   rawColorHex: string,
-  rawSize: number
+  rawSize: number,
+  rawVariant = 0
 ): Promise<string | null> {
   if (!ALLOWED_FASTENERS.has(rawType)) return null;
   const angle = ((Math.round((Number.isFinite(rawAngle) ? rawAngle : 132) / 15) * 15) % 360 + 360) % 360;
   const color = rawType === 'mapPin' ? sanitizeHex(rawColorHex) : 'DEF';
   const size = pickAllowed(rawSize, ALLOWED_FASTENER_SIZES, 384);
-  const key = `fas_${rawType}_${angle}_${color}_${size}`;
+  const variant = ((Math.abs(Math.round(Number.isFinite(rawVariant) ? rawVariant : 0)) % 4) + 4) % 4;
+  const key = `fas_${rawType}_${angle}_${color}_${size}_v${variant}`;
   const outPath = path.join(PBR_CACHE_DIR, `${key}.png`);
   return ensureRendered(key, outPath, {
     kind: 'fastener',
     fastenerType: rawType,
     lightAngle: angle,
     colorHex: `#${color === 'DEF' ? 'E8C6C0' : color}`,
+    variant,
     width: size,
     height: size,
   });

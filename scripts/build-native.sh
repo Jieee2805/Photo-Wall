@@ -22,6 +22,7 @@ swiftc -O -whole-module-optimization \
   -framework AppKit \
   -framework Metal \
   -framework SceneKit \
+  -framework Photos \
   -framework UniformTypeIdentifiers \
   "$SRC_DIR/main.swift" \
   "$SRC_DIR/Models.swift" \

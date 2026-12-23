@@ -11,7 +11,7 @@ import { createDefaultDocument } from '@shared/palettes';
 
 const sampleDoc = createDefaultDocument();
 type Sample = { frame: FrameId; paper: string; border: number; src?: string }
-  | { fastener: FastenerId; tint: string }
+  | { fastener: FastenerId; tint: string; usePbr3D?: boolean }
   | { light: AtmosphereMode }
   | { surface: SurfaceId; tint: string };
 
@@ -79,7 +79,7 @@ export const MaterialSample = React.memo(function MaterialSample(props: Sample) 
       ctx.fillStyle = '#fcfaf4'; ctx.fillRect(x,y,w,w);
       ctx.shadowColor = 'transparent';
       ctx.fillStyle = '#91a4a7'; ctx.fillRect(x+11,y+24,w-22,w-48);
-      drawFastener(ctx,x,y,w,w,x+11,y+24,w-22,w-48,f,tape ? props.tint : '#E8C6C0',0,132,234);
+      drawFastener(ctx,x,y,w,w,x+11,y+24,w-22,w-48,f,tape ? props.tint : '#E8C6C0',0,132,234,!!props.usePbr3D);
       ctx.restore();
     } else {
       ctx.fillStyle = '#d9d4c9'; ctx.fillRect(0,0,100,60);

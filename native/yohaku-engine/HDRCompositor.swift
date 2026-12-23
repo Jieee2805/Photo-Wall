@@ -764,7 +764,7 @@ enum HDRCompositor {
         }
 
         if isUnderlayPass {
-            let bgCG: CGImage?
+            var bgCG: CGImage? = nil
             switch manifest.styleId {
             case "photowall":
                 bgCG = ProceduralMaterials.renderSurfaceTile(
@@ -791,17 +791,39 @@ enum HDRCompositor {
                 )
             case "film":
                 let isLight = manifest.film.stockColor == "ivoryLight" || (manifest.film.style ?? "") == "slideMount"
-                let bgHex = isLight ? "#F6F3EC" : "#EBE7DF"
-                bgCG = ProceduralMaterials.renderSurfaceTile(
-                    surface: "washi",
-                    tintHex: bgHex,
-                    strength: 0.28,
-                    vignette: isLight ? 0.08 : 0.14,
-                    tileRect: manifest.tileRect,
-                    fullWidth: fullW,
-                    fullHeight: fullH,
-                    exportScale: s
-                )
+                let glow = (manifest.film.lightboxGlow ?? true) && !isLight
+                if glow {
+                    if let lCtx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
+                        let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+                        let gColors = [
+                            ProceduralMaterials.cgColor("#FFFDF9"),
+                            ProceduralMaterials.cgColor("#FCF7EA"),
+                            ProceduralMaterials.cgColor("#F1EADB"),
+                            ProceduralMaterials.cgColor("#E4DBCA"),
+                        ] as CFArray
+                        if let rg = CGGradient(colorsSpace: cs, colors: gColors, locations: [0.0, 0.45, 0.82, 1.0]) {
+                            let cx = CGFloat(fullW * 0.5 - manifest.tileRect.x)
+                            let cy = CGFloat(fullH * 0.48 - manifest.tileRect.y)
+                            let r0 = CGFloat(min(fullW, fullH) * 0.12)
+                            let r1 = CGFloat(hypot(fullW, fullH) * 0.62)
+                            lCtx.drawRadialGradient(rg, startCenter: CGPoint(x: cx, y: cy), startRadius: r0, endCenter: CGPoint(x: cx, y: cy), endRadius: r1, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                            bgCG = lCtx.makeImage()
+                        }
+                    }
+                }
+                if bgCG == nil {
+                    let bgHex = isLight ? "#F6F3EC" : "#E5E0D7"
+                    bgCG = ProceduralMaterials.renderSurfaceTile(
+                        surface: "washi",
+                        tintHex: bgHex,
+                        strength: 0.34,
+                        vignette: isLight ? 0.08 : 0.16,
+                        tileRect: manifest.tileRect,
+                        fullWidth: fullW,
+                        fullHeight: fullH,
+                        exportScale: s
+                    )
+                }
             case "zine":
                 bgCG = ProceduralMaterials.renderSurfaceTile(
                     surface: "washi",
@@ -902,7 +924,8 @@ enum HDRCompositor {
                    let asset = manifest.assets.first(where: { $0.id == id }) {
                     let url = URL(fileURLWithPath:asset.filePath)
                     ProceduralMaterials.drawDecorations(ctx:dCtx,decorations:[d],styleId:manifest.styleId,
-                        filmCfg:manifest.film,zineCfg:manifest.zine,tileRect:manifest.tileRect,exportScale:s)
+                        filmCfg:manifest.film,zineCfg:manifest.zine,tileRect:manifest.tileRect,exportScale:s,
+                        usePbr3D:manifest.materialRenderMode == "pbr3d")
                     if let matte = dCtx.makeImage(), let src = CIImage(contentsOf:url,options:[.applyOrientationProperty:true]) {
                         let mask = CIImage(cgImage:matte)
                         func fill(_ image:CIImage, over base:CIImage) -> CIImage {
@@ -929,7 +952,8 @@ enum HDRCompositor {
                     filmCfg: manifest.film,
                     zineCfg: manifest.zine,
                     tileRect: manifest.tileRect,
-                    exportScale: s
+                    exportScale: s,
+                    usePbr3D: manifest.materialRenderMode == "pbr3d"
                 )
                 if let dCG = dCtx.makeImage() {
                     let dCI = CIImage(cgImage: dCG)
@@ -1313,7 +1337,8 @@ enum HDRCompositor {
                                     fastener: fastenerId,
                                     colorHex: item.fastenerColorOverride ?? manifest.photowall.fastenerColor,
                                     tapeVariant: fix == nil ? (item.tapeVariant ?? 0) : 0,
-                                    lightAngleDeg: lightAng, decorSeed: item.decorSeed ?? 12345, scale: CGFloat(s)
+                                    lightAngleDeg: lightAng, decorSeed: item.decorSeed ?? 12345, scale: CGFloat(s),
+                                    usePbr3D: manifest.materialRenderMode == "pbr3d"
                                 )
                                 tCtx.restoreGState()
                                 }
@@ -1468,7 +1493,8 @@ enum HDRCompositor {
             if !topDecorations.isEmpty, let ctx = ProceduralMaterials.makeTopDownContext(width: tw, height: th) {
                 ctx.clear(CGRect(x: 0, y: 0, width: tw, height: th))
                 ProceduralMaterials.drawDecorations(ctx: ctx, decorations: topDecorations, styleId: manifest.styleId,
-                    filmCfg: manifest.film, zineCfg: manifest.zine, tileRect: manifest.tileRect, exportScale: s)
+                    filmCfg: manifest.film, zineCfg: manifest.zine, tileRect: manifest.tileRect, exportScale: s,
+                    usePbr3D: manifest.materialRenderMode == "pbr3d")
                 if let cg = ctx.makeImage() { compositeBoth(CIImage(cgImage: cg)) }
             }
 

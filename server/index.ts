@@ -64,7 +64,8 @@ app.get('/api/pbr/fastener', async (req, res) => {
     const angle = Number(req.query.angle);
     const color = String(req.query.color || 'E8C6C0');
     const size = Number(req.query.size) || 384;
-    const p = await getFastenerPropPath(type, angle, color, size);
+    const variant = Number(req.query.variant) || 0;
+    const p = await getFastenerPropPath(type, angle, color, size, variant);
     if (!p) return res.status(404).end();
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(p, { dotfiles: 'allow' });
@@ -303,6 +304,26 @@ app.post('/api/system/reveal', async (req, res) => {
     res.json({ ok: true });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Cannot open Finder' });
+  }
+});
+
+// Direct one-click import of a single-file .livp Live Photo into macOS Photos app
+app.post('/api/system/import-photos', async (req, res) => {
+  try {
+    const rawTarget = String(req.body?.targetPath || '').trim();
+    if (!rawTarget) return res.status(400).json({ error: '缺少 .livp 文件路径' });
+    const resolved = path.resolve(rawTarget);
+    const allowedRoot = path.resolve(EXPORTS_ROOT);
+    if (!resolved.startsWith(allowedRoot + path.sep)) {
+      return res.status(403).json({ error: '仅允许导入导出目录内的 .livp 文件' });
+    }
+    if (!resolved.toLowerCase().endsWith('.livp') || !fs.existsSync(resolved)) {
+      return res.status(404).json({ error: '未找到对应的 .livp 实况文件' });
+    }
+    await runOneShot(NATIVE_BIN, ['import-live-photo', resolved]);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || '导入 macOS 照片失败' });
   }
 });
 

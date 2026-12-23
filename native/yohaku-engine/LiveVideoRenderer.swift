@@ -46,6 +46,7 @@ enum LiveVideoRenderer {
 
         let videoScene = RenderSceneManifest(
             styleId: manifest.scene.styleId,
+            materialRenderMode: manifest.scene.materialRenderMode,
             arrangement: manifest.scene.arrangement,
             seed: manifest.scene.seed,
             logicalWidth: manifest.scene.logicalWidth,

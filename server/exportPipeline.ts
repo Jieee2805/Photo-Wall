@@ -98,6 +98,7 @@ function buildSceneManifest(
   const { logicalWidth, logicalHeight } = computeCanvasLogicalSize(doc.canvas.aspectWidth, doc.canvas.aspectHeight);
   return {
     styleId: doc.styleId,
+    materialRenderMode: doc.materialRenderMode ?? 'classic2d',
     arrangement: doc.arrangement,
     seed: doc.seed,
     logicalWidth,
@@ -630,7 +631,12 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
       if (liveFormats.length > 0) {
         const {vidW,vidH}=videoDimensions(slice,req.videoMaxEdgePx);
 
-        const ensureLiveVideo = async (hdrVideo: boolean, ext: 'mp4' | 'mov', targetPath: string) => {
+        const ensureLiveVideo = async (
+          hdrVideo: boolean,
+          ext: 'mp4' | 'mov',
+          targetPath: string,
+          transferOverride?: 'pq' | 'hlg'
+        ) => {
           const sceneForLive = buildSceneManifest(req, dims.exportScale, slice, targetPath, 'sdr-png', hdrVideo);
           const liveManifest = {
             scene: sceneForLive,
@@ -641,7 +647,7 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
             fps: 30,
             durationSec: Math.max(1.5, Math.min(8.0, req.videoDurationSec || 3.0)),
             choreography: req.videoChoreography || 'wave',
-            transfer: req.videoTransfer || 'pq',
+            transfer: transferOverride || req.videoTransfer || 'pq',
             useHDR: hdrVideo,
             tempDir: path.join(tempDir, 'clips'),
             outputPath: targetPath,
@@ -651,6 +657,63 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
           await runOneShot(NATIVE_BIN, ['render-live', lmPath]);
           reports.set(hdrVideo,{...JSON.parse(await fsp.readFile(liveManifest.reportPath,'utf8')),hdr:hdrVideo});
           if(ext==='mp4') clips.set(hdrVideo,targetPath);
+        };
+
+        const resolveLiveCoverRect = () => {
+          const maxEdge = req.liveCoverMaxEdge && req.liveCoverMaxEdge > 0 ? req.liveCoverMaxEdge : null;
+          const longEdge = Math.max(slice.width, slice.height);
+          if (!maxEdge || longEdge <= maxEdge) {
+            return {
+              coverW: slice.width,
+              coverH: slice.height,
+              coverScale: dims.exportScale,
+              coverSlice: { x: slice.x, y: slice.y, width: slice.width, height: slice.height, index: slice.index, label: slice.label },
+              isFullRes: true,
+            };
+          }
+          const ratio = maxEdge / longEdge;
+          const coverScale = dims.exportScale * ratio;
+          const coverW = Math.max(1, Math.round(slice.width * ratio));
+          const coverH = Math.max(1, Math.round(slice.height * ratio));
+          return {
+            coverW,
+            coverH,
+            coverScale,
+            coverSlice: {
+              x: Math.round(slice.x * ratio),
+              y: Math.round(slice.y * ratio),
+              width: coverW,
+              height: coverH,
+              index: slice.index,
+              label: `${slice.label}_cap`,
+            },
+            isFullRes: false,
+          };
+        };
+
+        const renderLiveCover = async (
+          fmt: 'uhdr-jpeg' | 'sdr-jpeg' | 'hdr-heic',
+          targetPath: string,
+          tag: string
+        ) => {
+          const { coverW, coverH, coverScale, coverSlice } = resolveLiveCoverRect();
+          const useCoverHDR = fmt !== 'sdr-jpeg' && useHDR;
+          if (Math.max(coverW, coverH) > 12000) {
+            await renderGigapixelTiled(
+              jobId,
+              req,
+              coverScale,
+              { ...slice, ...coverSlice },
+              fmt,
+              targetPath,
+              tempDir,
+              (sub, msg) => update(slice.index, `实况封面 ${slice.label}`, msg, sub)
+            );
+          } else {
+            const m = buildSceneManifest(req, coverScale, coverSlice, targetPath, fmt, useCoverHDR);
+            await runNativeRenderScene(m, tempDir, tag);
+          }
+          return { coverW, coverH };
         };
 
         for (const lfmt of liveFormats) {
@@ -677,21 +740,11 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
               isHDR: false, isLive: true, playback: reports.get(false),
             });
           } else if (lfmt === 'motion-jpg') {
-            // Prepare cover Ultra HDR JPEG (cap to 12K for Motion Photo sharing compatibility)
-            let coverJpg = useHDR ? reusableUhdrJpeg : null;
+            const covInfo = resolveLiveCoverRect();
+            let coverJpg = covInfo.isFullRes && useHDR ? reusableUhdrJpeg : null;
             if (!coverJpg || !fs.existsSync(coverJpg)) {
-              const targetScale = Math.min(dims.exportScale, 4096 / Math.max(slice.width, slice.height) * dims.exportScale);
-              const coverW = Math.max(1, Math.round(slice.width * targetScale / dims.exportScale));
-              const coverH = Math.max(1, Math.round(slice.height * targetScale / dims.exportScale));
-              const coverSlice = {
-                x: Math.round(slice.x * (coverW / slice.width)),
-                y: Math.round(slice.y * (coverW / slice.width)),
-                width: coverW,
-                height: coverH,
-              };
               coverJpg = path.join(tempDir, `cover_${slice.label}.jpg`);
-              const m = buildSceneManifest(req, targetScale, coverSlice, coverJpg, useHDR ? 'uhdr-jpeg' : 'sdr-jpeg', useHDR);
-              await runNativeRenderScene(m, tempDir, `cover_${slice.label}`);
+              await renderLiveCover(useHDR ? 'uhdr-jpeg' : 'sdr-jpeg', coverJpg, `cover_${slice.label}`);
             }
             const motionHDR = useHDR && !req.motionSDR;
             let mp4Path = clips.get(motionHDR);
@@ -709,50 +762,53 @@ async function runExportJob(jobId: string, req: ExportJobRequest): Promise<void>
             await runOneShot(NATIVE_BIN, ['package-motion', pkgPath]);
             outputFiles.push({
               path: outPath, fileName, format: lfmt, sliceIndex: slice.index,
-              width: slice.width, height: slice.height, fileSizeBytes: await fileSizeOf(outPath),
+              width: covInfo.coverW, height: covInfo.coverH, fileSizeBytes: await fileSizeOf(outPath),
               isHDR: useHDR, isLive: true, playback: reports.get(motionHDR),
             });
           } else if (lfmt === 'apple-live') {
-            let coverHeic = reusableHdrHeic;
-            if (!coverHeic || !fs.existsSync(coverHeic)) {
-              const targetScale = Math.min(dims.exportScale, 4096 / Math.max(slice.width, slice.height) * dims.exportScale);
-              const coverW = Math.max(1, Math.round(slice.width * targetScale / dims.exportScale));
-              const coverH = Math.max(1, Math.round(slice.height * targetScale / dims.exportScale));
-              const coverSlice = {
-                x: Math.round(slice.x * (coverW / slice.width)),
-                y: Math.round(slice.y * (coverW / slice.width)),
-                width: coverW,
-                height: coverH,
-              };
-              coverHeic = path.join(tempDir, `cover_${slice.label}.heic`);
-              const m = buildSceneManifest(req, targetScale, coverSlice, coverHeic, 'hdr-heic', useHDR);
-              await runNativeRenderScene(m, tempDir, `heic_${slice.label}`);
+            const stillFmt: 'heic' | 'jpeg' = req.appleLiveCoverFormat === 'jpeg' ? 'jpeg' : 'heic';
+            const covInfo = resolveLiveCoverRect();
+            let coverStill: string | null = null;
+            if (covInfo.isFullRes && stillFmt === 'heic' && reusableHdrHeic && fs.existsSync(reusableHdrHeic)) {
+              coverStill = reusableHdrHeic;
+            } else if (covInfo.isFullRes && stillFmt === 'jpeg' && useHDR && reusableUhdrJpeg && fs.existsSync(reusableUhdrJpeg)) {
+              coverStill = reusableUhdrJpeg;
+            }
+            if (!coverStill) {
+              coverStill = path.join(tempDir, `apple_cover_${slice.label}.${stillFmt === 'jpeg' ? 'jpg' : 'heic'}`);
+              const renderFmt = stillFmt === 'jpeg' ? (useHDR ? 'uhdr-jpeg' : 'sdr-jpeg') : 'hdr-heic';
+              await renderLiveCover(renderFmt, coverStill, `apple_${stillFmt}_${slice.label}`);
             }
             const rawMov = path.join(tempDir, `apple_raw_${slice.label}.mov`);
-            await ensureLiveVideo(useHDR, 'mov', rawMov);
+            // Apple Photos native HDR Live Photo uses HLG 10-bit HEVC when HDR is enabled
+            await ensureLiveVideo(useHDR, 'mov', rawMov, useHDR ? 'hlg' : undefined);
 
-            const heicName = `${safeBase}${suffix}_LIVE.heic`;
-            const movName = `${safeBase}${suffix}_LIVE.mov`;
-            const outHeic = path.join(outDir, heicName);
-            const outMov = path.join(outDir, movName);
+            const livpName = `${safeBase}${suffix}_LIVE${useHDR ? '_HDR' : ''}.livp`;
+            const outLivp = path.join(outDir, livpName);
             const pkgPath = path.join(tempDir, `pkg_apple_${slice.label}.json`);
             await fsp.writeFile(
               pkgPath,
-              JSON.stringify({ heicPath: coverHeic, movPath: rawMov, outputHeicPath: outHeic, outputMovPath: outMov })
+              JSON.stringify({
+                stillPath: coverStill,
+                stillFormat: stillFmt,
+                movPath: rawMov,
+                outputLivpPath: outLivp,
+                quality: req.jpegQuality || 0.94,
+              })
             );
             await runOneShot(NATIVE_BIN, ['package-apple-live', pkgPath]);
-            outputFiles.push(
-              {
-                path: outHeic, fileName: heicName, format: 'apple-live-heic', sliceIndex: slice.index,
-                width: slice.width, height: slice.height, fileSizeBytes: await fileSizeOf(outHeic),
-                isHDR: useHDR, isLive: true,
-              },
-              {
-                path: outMov, fileName: movName, format: 'apple-live-mov', sliceIndex: slice.index,
-                width: vidW, height: vidH, fileSizeBytes: await fileSizeOf(outMov),
-                isHDR: useHDR, isLive: true, playback: reports.get(useHDR),
-              }
-            );
+            outputFiles.push({
+              path: outLivp,
+              fileName: livpName,
+              format: 'apple-live',
+              sliceIndex: slice.index,
+              width: covInfo.coverW,
+              height: covInfo.coverH,
+              fileSizeBytes: await fileSizeOf(outLivp),
+              isHDR: useHDR,
+              isLive: true,
+              playback: reports.get(useHDR),
+            });
           }
 
           completedUnits++;

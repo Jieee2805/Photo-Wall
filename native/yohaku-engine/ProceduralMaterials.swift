@@ -669,7 +669,8 @@ enum ProceduralMaterials {
         tapeVariant: Int,
         lightAngleDeg: Double,
         decorSeed: UInt32,
-        scale: CGFloat
+        scale: CGFloat,
+        usePbr3D: Bool = false
     ) {
         if fastener == "none" { return }
         var rng = RNG(seed: decorSeed ^ 0xFA57E4)
@@ -766,7 +767,8 @@ enum ProceduralMaterials {
             }
             let px = outerRect.midX + CGFloat(rng.range(-0.06,0.06)) * outerRect.width
             let py = outerRect.minY + radius * 1.15
-            if let pbr = PBRStudioRenderer.cachedFastenerCGImage(type: fastener, lightAngle: lightAngleDeg, colorHex: colorHex, size: 384) {
+            let variant = Int(decorSeed % 4)
+            if usePbr3D, let pbr = PBRStudioRenderer.cachedFastenerCGImage(type: fastener, lightAngle: lightAngleDeg, colorHex: colorHex, size: 384, variant: variant) {
                 let s = radius * 3.45
                 drawTopDownImage(ctx: ctx, image: pbr, in: CGRect(x: px - s * 0.5, y: py - s * 0.5, width: s, height: s))
                 break
@@ -819,31 +821,31 @@ enum ProceduralMaterials {
                 ctx.fillEllipse(in:disc(dx*0.12,dy*0.12,0.73))
                 sphere(-dx*0.22,-dy*0.22,0.69,["#fff0c6","#e7b87d","#c38c50","#855831"])
             case "fineNail":
-                sphere(0,0,1,["#ffffff","#c4c8cb","#838991","#494b51"])
-                ctx.addEllipse(in:disc(0,0,0.73))
+                sphere(0,0,1,["#dadde0","#a7adb3","#6c7279","#3c3f45"])
+                ctx.addEllipse(in:disc(0,0,0.72))
                 ctx.clip()
-                ramp(ctx,CGPoint(x: -dx,y: -dy),CGPoint(x:dx,y:dy),["#848589","#f4f5f5","#80838a","#c0c4c8"])
+                ramp(ctx,CGPoint(x: -dx,y: -dy),CGPoint(x:dx,y:dy),["#70747a","#d8dcdf","#70757c","#a9afb5"])
             default:
                 if fastener == "brassPin" {
-                    sphere(0,0,1,["#fffbd5","#f4d483","#b47e39","#f2ce76","#775120"])
-                    sphere(-dx*0.11,-dy*0.11,0.76,["#fffad6","#f5d887","#be8737","#805420"])
+                    sphere(0,0,1,["#f2df9e","#d7aa52","#926328","#cfa04a","#5e3e16"])
+                    sphere(-dx*0.10,-dy*0.10,0.76,["#f5e3a4","#dab15c","#9c6c28","#644118"])
                 } else {
-                    sphere(0,0,1,["#ffffff","#fffcf3",colorHex == "#E8C6C0" ? "#ede5d7" : colorHex,"#94887c"])
+                    sphere(0,0,1,["#f9f6ee","#ede6d8",colorHex == "#E8C6C0" ? "#e5ddd0" : colorHex,"#82766a"])
                 }
                 if fastener == "brassPin" {
                     ctx.setLineWidth(0.013)
                     for k in 0..<11 {
-                        ctx.setStrokeColor(k%2 == 0 ? cgColor("#fff7c2",alpha:0.28) : cgColor("#603619",alpha:0.25))
-                        ctx.strokeEllipse(in:disc(-dx*0.11,-dy*0.11,0.24+CGFloat(k)*0.046))
+                        ctx.setStrokeColor(k%2 == 0 ? cgColor("#f7e8b2",alpha:0.25) : cgColor("#522e14",alpha:0.25))
+                        ctx.strokeEllipse(in:disc(-dx*0.10,-dy*0.10,0.24+CGFloat(k)*0.046))
                     }
                 }
                 ctx.rotate(by:atan2(dy,dx))
-                ctx.setFillColor(cgColor("#fffef3",alpha:0.875))
-                ctx.fillEllipse(in:CGRect(x: -0.578,y: -0.184,width:0.196,height:0.368))
-                ctx.setFillColor(cgColor("#ffffff",alpha:0.75))
-                ctx.fillEllipse(in:disc(-0.36,0.215,0.049))
-                ctx.setStrokeColor(cgColor("#fff2bf",alpha:0.53))
-                ctx.setLineWidth(0.066)
+                ctx.setFillColor(cgColor("#fffaf0",alpha:0.53))
+                ctx.fillEllipse(in:CGRect(x: -0.532,y: -0.135,width:0.144,height:0.270))
+                ctx.setFillColor(cgColor("#ffffff",alpha:0.54))
+                ctx.fillEllipse(in:disc(-0.36,0.195,0.034))
+                ctx.setStrokeColor(cgColor("#f7e4a8",alpha:0.40))
+                ctx.setLineWidth(0.055)
                 ctx.addArc(center:.zero,radius:0.837,startAngle: -0.46,endAngle:0.69,clockwise:false)
                 ctx.strokePath()
             }
@@ -854,8 +856,9 @@ enum ProceduralMaterials {
             let unit = max((peg ? 6.5 : 8) * scale, shortSide * (peg ? 0.076 : 0.092))
             let cx = outerRect.midX + CGFloat(rng.range(-0.065,0.065)) * outerRect.width
             let cy = outerRect.minY + unit * 0.20
-            let rotDeg = CGFloat(rng.range(-4.5,4.5))
-            if let pbr = PBRStudioRenderer.cachedFastenerCGImage(type: fastener, lightAngle: lightAngleDeg, colorHex: colorHex, size: 384) {
+            let rotDeg = CGFloat(rng.range(-14.0,14.0))
+            let variant = Int(decorSeed % 4)
+            if usePbr3D, let pbr = PBRStudioRenderer.cachedFastenerCGImage(type: fastener, lightAngle: lightAngleDeg, colorHex: colorHex, size: 384, variant: variant) {
                 let s = unit * 3.7
                 ctx.saveGState()
                 ctx.translateBy(x: cx, y: cy)
@@ -916,21 +919,21 @@ enum ProceduralMaterials {
                 wire.addCurve(to:CGPoint(x:0.16,y:-0.39),control1:CGPoint(x:-0.18,y:-0.65),control2:CGPoint(x:0.16,y:-0.65))
                 wire.addLine(to:CGPoint(x:0.16,y:0.48))
                 ctx.setLineCap(.round)
-                ctx.setLineWidth(0.129)
-                ctx.setStrokeColor(cgColor("#73502c"))
+                ctx.setLineWidth(0.145)
+                ctx.setStrokeColor(cgColor("#5c3d1e"))
                 ctx.addPath(wire)
                 ctx.strokePath()
                 ctx.setShadow(offset:.zero,blur:0,color:nil)
                 ctx.saveGState()
-                ctx.setLineWidth(0.095)
+                ctx.setLineWidth(0.105)
                 ctx.addPath(wire)
                 ctx.replacePathWithStrokedPath()
                 ctx.clip()
-                ramp(ctx,CGPoint(x:0,y:-1),CGPoint(x:0,y:1),["#fff4bd","#bd8543","#fce3a0","#a67139","#e3b96d","#fff4c0","#bc8748"])
+                ramp(ctx,CGPoint(x:0,y:-1),CGPoint(x:0,y:1),["#ecd58c","#9e6d32","#e4c171","#8a5b28","#cca054","#ebd896","#9b6c34"])
                 ctx.restoreGState()
-                ctx.translateBy(x:-0.019,y:-0.019)
+                ctx.translateBy(x:-0.022,y:-0.022)
                 ctx.setLineWidth(0.026)
-                ctx.setStrokeColor(cgColor("#fffade",alpha:0.73))
+                ctx.setStrokeColor(cgColor("#fff5cf",alpha:0.61))
                 ctx.addPath(wire)
                 ctx.strokePath()
             }
@@ -1175,7 +1178,8 @@ enum ProceduralMaterials {
         filmCfg: RenderFilmConfig,
         zineCfg: RenderZineConfig,
         tileRect: RenderCanvasRect,
-        exportScale: Double
+        exportScale: Double,
+        usePbr3D: Bool = false
     ) {
         let s = CGFloat(exportScale)
         let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
@@ -1212,7 +1216,16 @@ enum ProceduralMaterials {
                     let bodyRect = isVertical
                         ? CGRect(x: rx, y: ry + bodyStart, width: rw, height: max(s, bodyEnd - bodyStart))
                         : CGRect(x: rx + bodyStart, y: ry, width: max(s, bodyEnd - bodyStart), height: rh)
-                    ctx.setShadow(offset: CGSize(width: 0, height: -4 * s), blur: 10 * s, color: cgColor("#231e19", alpha: 0.24))
+                    if filmCfg.lightboxGlow ?? true {
+                        ctx.saveGState()
+                        ctx.setShadow(offset: .zero, blur: max(8, 26 * s), color: cgColor("#FFF8DA", alpha: 0.88))
+                        ctx.setFillColor(cgColor(stockColors.base))
+                        ctx.fill(bodyRect.insetBy(dx: s * 0.5, dy: s * 0.5))
+                        ctx.restoreGState()
+                        ctx.setShadow(offset: CGSize(width: 0, height: -2 * s), blur: 5 * s, color: cgColor("#231e19", alpha: 0.15))
+                    } else {
+                        ctx.setShadow(offset: CGSize(width: 0, height: -4 * s), blur: 10 * s, color: cgColor("#231e19", alpha: 0.26))
+                    }
                     ctx.setFillColor(cgColor(stockColors.base))
                     ctx.fill(bodyRect.insetBy(dx: s * 0.5, dy: s * 0.5))
                     ctx.setShadow(offset: .zero, blur: 0, color: nil)
@@ -1245,19 +1258,60 @@ enum ProceduralMaterials {
                     ctx.fill(CGRect(x: max(0.8, short * 0.002), y: max(0.8, short * 0.002), width: rw, height: rh))
                 } else if d.kind == "sticker" && d.label != "stamp" && !(d.label == "text" && (d.sublabel == "plain" || d.sublabel == "vertical")) {
                     let short = min(rw, rh)
+                    let isVellum = d.sublabel == "vellum"
                     ctx.saveGState()
-                    ctx.setShadow(offset: CGSize(width: short * 0.012, height: -short * 0.022), blur: short * 0.06, color: cgColor("#241B12", alpha: 0.24))
-                    ctx.setFillColor(cgColor("#FCF9F2", alpha: 0.92))
-                    let sr = short * 0.03
-                    ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: rw, height: rh), cornerWidth: sr, cornerHeight: sr, transform: nil))
+                    ctx.setShadow(
+                        offset: CGSize(width: short * 0.012, height: -short * (isVellum ? 0.014 : 0.022)),
+                        blur: short * (isVellum ? 0.04 : 0.06),
+                        color: cgColor("#241B12", alpha: isVellum ? 0.11 : 0.24)
+                    )
+                    ctx.setFillColor(cgColor("#FCF9F2", alpha: isVellum ? 0.72 : 0.96))
+                    if let first = art.first, first.kind == "polygon", let pts = first.points, pts.count >= 6 {
+                        let p = CGMutablePath()
+                        p.move(to: CGPoint(x: CGFloat(pts[0]) * s, y: CGFloat(pts[1]) * s))
+                        var pi = 2
+                        while pi + 1 < pts.count {
+                            p.addLine(to: CGPoint(x: CGFloat(pts[pi]) * s, y: CGFloat(pts[pi + 1]) * s))
+                            pi += 2
+                        }
+                        p.closeSubpath()
+                        ctx.addPath(p)
+                    } else {
+                        let sr = short * 0.03
+                        ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: rw, height: rh), cornerWidth: sr, cornerHeight: sr, transform: nil))
+                    }
                     ctx.fillPath()
                     ctx.restoreGState()
                 }
 
                 ctx.scaleBy(x: s, y: s)
                 drawPrint(ctx, art)
+                if isFilm && (filmCfg.lightboxGlow ?? true) && d.sprocketSide == "both",
+                   let fpos = d.framePositions, let fp0 = fpos.first {
+                    let wLog = CGFloat(isVertical ? d.height : d.width)
+                    let hLog = CGFloat(isVertical ? d.width : d.height)
+                    let rim = (hLog - CGFloat(isVertical ? fp0.w : fp0.h)) * 0.5
+                    let ph = rim * 0.39 * CGFloat(filmCfg.perforationScale ?? 1.0)
+                    let pw = ph * 0.78
+                    let bStart = CGFloat(d.leadWidth ?? 0)
+                    let bEnd = wLog - CGFloat(d.tailWidth ?? 0)
+                    let bW = max(1, bEnd - bStart)
+                    let count = max(1, Int((bW / (rim * 0.82)).rounded()))
+                    ctx.saveGState()
+                    ctx.setShadow(offset: .zero, blur: max(3, rim * 0.32 * s), color: cgColor("#FFF6D2", alpha: 0.92))
+                    ctx.setFillColor(cgColor("#FFFDF7"))
+                    for sign in [0, 1] {
+                        let py = (sign == 1 ? hLog - rim * 0.32 : rim * 0.32) - ph * 0.5
+                        for i in 0..<count {
+                            let px = bStart + (CGFloat(i) + 0.5) * bW / CGFloat(count) - pw * 0.5
+                            ctx.addPath(CGPath(roundedRect: CGRect(x: px, y: py, width: pw, height: ph), cornerWidth: ph * 0.2, cornerHeight: ph * 0.2, transform: nil))
+                            ctx.fillPath()
+                        }
+                    }
+                    ctx.restoreGState()
+                }
                 if isFilm && ((d.leadWidth ?? 0) > 0 || (d.tailWidth ?? 0) > 0) {
-                    drawFilmHardware(ctx: ctx, d: d, filmCfg: filmCfg, exportScale: s)
+                    drawFilmHardware(ctx: ctx, d: d, filmCfg: filmCfg, exportScale: s, usePbr3D: usePbr3D)
                 }
                 ctx.restoreGState()
             } else if d.kind == "filmStrip" || d.kind == "contactFrame" {
@@ -2123,7 +2177,8 @@ enum ProceduralMaterials {
         ctx: CGContext,
         d: RenderDecoration,
         filmCfg: RenderFilmConfig,
-        exportScale: CGFloat
+        exportScale: CGFloat,
+        usePbr3D: Bool = false
     ) {
         let lead = CGFloat(d.leadWidth ?? 0)
         let tail = CGFloat(d.tailWidth ?? 0)
@@ -2165,11 +2220,11 @@ enum ProceduralMaterials {
                 ctx.translateBy(x: canDepth, y: 0)
                 drawLeaderTongue(ctx: ctx, len: tongueLen, h: h, baseHex: stockBase, edgeInk: edgeInk, lightbox: lightbox, sprocketCut: sprocketCut, showSprockets: showSprockets, perfScale: perfScale, side: "start", totalW: tongueLen, scale: exportScale)
                 ctx.restoreGState()
-                drawFilmCanister3D(ctx: ctx, slotX: 0, slotW: canDepth, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "start", scale: exportScale)
+                drawFilmCanister3D(ctx: ctx, slotX: 0, slotW: canDepth, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "start", scale: exportScale, usePbr3D: usePbr3D)
             } else if startCap == "leader" {
                 drawLeaderTongue(ctx: ctx, len: lead, h: h, baseHex: stockBase, edgeInk: edgeInk, lightbox: lightbox, sprocketCut: sprocketCut, showSprockets: showSprockets, perfScale: perfScale, side: "start", totalW: w, scale: exportScale)
             } else if startCap == "canister", let ck = canKind {
-                drawFilmCanister3D(ctx: ctx, slotX: 0, slotW: lead, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "start", scale: exportScale)
+                drawFilmCanister3D(ctx: ctx, slotX: 0, slotW: lead, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "start", scale: exportScale, usePbr3D: usePbr3D)
             }
         }
 
@@ -2177,7 +2232,7 @@ enum ProceduralMaterials {
             if endCap == "leader" {
                 drawLeaderTongue(ctx: ctx, len: tail, h: h, baseHex: stockBase, edgeInk: edgeInk, lightbox: lightbox, sprocketCut: sprocketCut, showSprockets: showSprockets, perfScale: perfScale, side: "end", totalW: w, scale: exportScale)
             } else if endCap == "canister", let ck = canKind {
-                drawFilmCanister3D(ctx: ctx, slotX: w - tail, slotW: tail, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "end", scale: exportScale)
+                drawFilmCanister3D(ctx: ctx, slotX: w - tail, slotW: tail, stripH: h, kind: ck, filmLabel: filmCfg.filmLabel, side: "end", scale: exportScale, usePbr3D: usePbr3D)
             }
         }
     }
@@ -2215,9 +2270,15 @@ enum ProceduralMaterials {
         path.addLine(to: CGPoint(x: len + 1.5, y: h))
         path.closeSubpath()
 
-        // Drop shadow solely beneath contoured tongue
+        // Backlit bleed glow beneath tongue when lightboxGlow is active
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: h * 0.008 * scale, height: -h * 0.022 * scale), blur: max(2, h * 0.042 * scale), color: cgColor("#1C140C", alpha: 0.28))
+        if lightbox {
+            ctx.setShadow(offset: .zero, blur: max(4, h * 0.068 * scale), color: cgColor("#FFF8DC", alpha: 0.82))
+            ctx.addPath(path)
+            ctx.setFillColor(cgColor(baseHex))
+            ctx.fillPath()
+        }
+        ctx.setShadow(offset: CGSize(width: h * 0.008 * scale, height: -h * (lightbox ? 0.012 : 0.024) * scale), blur: max(2, h * (lightbox ? 0.025 : 0.045) * scale), color: cgColor("#1C140C", alpha: lightbox ? 0.18 : 0.32))
         ctx.addPath(path)
         ctx.setFillColor(cgColor(baseHex))
         ctx.fillPath()
@@ -2248,6 +2309,14 @@ enum ProceduralMaterials {
 
             func punch(_ cx: CGFloat, _ cy: CGFloat) {
                 let px = cx - pw * 0.5, py = cy - ph * 0.5
+                if lightbox {
+                    ctx.saveGState()
+                    ctx.setShadow(offset: .zero, blur: max(3, rim * 0.30 * scale), color: cgColor("#FFF6D6", alpha: 0.92))
+                    ctx.setFillColor(cgColor("#FFF9E2", alpha: 0.52))
+                    ctx.addPath(CGPath(roundedRect: CGRect(x: px - rim * 0.05, y: py - rim * 0.05, width: pw + rim * 0.10, height: ph + rim * 0.10), cornerWidth: ph * 0.32, cornerHeight: ph * 0.32, transform: nil))
+                    ctx.fillPath()
+                    ctx.restoreGState()
+                }
                 ctx.setFillColor(cgColor("#080604", alpha: 0.68))
                 ctx.addPath(CGPath(roundedRect: CGRect(x: px - rim * 0.04, y: py - rim * 0.045, width: pw + rim * 0.08, height: ph + rim * 0.09), cornerWidth: ph * 0.24, cornerHeight: ph * 0.24, transform: nil))
                 ctx.fillPath()
@@ -2255,7 +2324,7 @@ enum ProceduralMaterials {
                 let inner = CGPath(roundedRect: CGRect(x: px, y: py, width: pw, height: ph), cornerWidth: ph * 0.20, cornerHeight: ph * 0.20, transform: nil)
                 ctx.addPath(inner)
                 ctx.fillPath()
-                ctx.setStrokeColor(cgColor("#BFAF8E", alpha: 0.38))
+                ctx.setStrokeColor(cgColor(lightbox ? "#FFF4D2" : "#BFAF8E", alpha: lightbox ? 0.68 : 0.38))
                 ctx.setLineWidth(max(0.4, rim * 0.025))
                 ctx.addPath(inner)
                 ctx.strokePath()
@@ -2290,7 +2359,8 @@ enum ProceduralMaterials {
 
     private static func drawFilmCanister3D(
         ctx: CGContext, slotX: CGFloat, slotW: CGFloat, stripH: CGFloat,
-        kind: String, filmLabel: String, side: String, scale: CGFloat
+        kind: String, filmLabel: String, side: String, scale: CGFloat,
+        usePbr3D: Bool = false
     ) {
         if slotW <= 8 || stripH <= 8 { return }
         let normKind = PBRStudioRenderer.normalizeStock(kind)
@@ -2302,7 +2372,7 @@ enum ProceduralMaterials {
         let renderW = pixelH > 1100 ? 1280 : pixelH > 680 ? 960 : 640
         let renderH = Int(CGFloat(renderW) / PBRStudioRenderer.canisterAspect)
 
-        if let pbr = PBRStudioRenderer.cachedCanisterCGImage(stock: normKind, lipSide: lipSide, width: renderW, height: renderH) {
+        if usePbr3D, let pbr = PBRStudioRenderer.cachedCanisterCGImage(stock: normKind, lipSide: lipSide, width: renderW, height: renderH) {
             let seamX = side == "start" ? (slotX + slotW) : slotX
             let seamU = side == "start" ? PBRStudioRenderer.seamURight : PBRStudioRenderer.seamULeft
             let spriteX = seamX - seamU * spriteW
@@ -2329,27 +2399,38 @@ enum ProceduralMaterials {
             return
         }
 
-        let pal: (body: String, band: String, ink: String, accent: String, iso: String, sub: String, exp: String, dxBg: String) = {
-            switch kind {
-            case "fern": return ("#2C7B56", "#152A21", "#FAF6E9", "#E04B36", "400", "SUPERIA X-TRA 400", "36 exp.", "#111C17")
-            case "carbon": return ("#25262B", "#111214", "#E4E2DA", "#B89B63", "400", "BLACK & WHITE NEGATIVE", "36 exp.", "#0D0E10")
-            case "cinestill": return ("#F2EDE2", "#A62D22", "#1E1B18", "#B83326", "800T", "TUNGSTEN MOTION FILM", "36 exp.", "#1C1917")
-            default: return ("#F4B41A", "#181512", "#171411", "#C94426", "400", "35mm color print film", "36 exp.", "#191714")
+        // Upgraded Classic 2D — authentic 6 real film stocks, upright un-mirrored typography for BOTH start & end!
+        struct Stock2DPal {
+            let body: String, secondaryBand: String?, headerBand: String, ink: String, accent: String
+            let brand: String, brandColor: String?, series: String?, seriesColor: String?
+            let iso: String, isoColor: String?, sub: String, exp: String, dxBg: String, seedOffset: Int
+        }
+        let pal: Stock2DPal = {
+            switch normKind {
+            case "kodakPortra400":
+                return Stock2DPal(body: "#D1AD64", secondaryBand: nil, headerBand: "#2A221B", ink: "#2A1E14", accent: "#C92A1E", brand: "Kodak", brandColor: "#F7D469", series: "PORTRA", seriesColor: "#2A1E14", iso: "400", isoColor: "#C92A1E", sub: "PROFESSIONAL COLOR NEGATIVE", exp: "36 exp.", dxBg: "#191614", seedOffset: 1)
+            case "kodakUltramax400":
+                return Stock2DPal(body: "#F4B618", secondaryBand: "#16469A", headerBand: "#141416", ink: "#11100E", accent: "#CA231A", brand: "Kodak", brandColor: nil, series: "ULTRAMAX", seriesColor: "#FFFFFF", iso: "400", isoColor: nil, sub: "35mm color print film · GC", exp: "36 exp.", dxBg: "#141416", seedOffset: 2)
+            case "fujiSuperia400":
+                return Stock2DPal(body: "#0D6A47", secondaryBand: "#083B28", headerBand: "#093E2A", ink: "#F7F6F0", accent: "#DF2826", brand: "FUJIFILM", brandColor: nil, series: "SUPERIA X-TRA", seriesColor: "#E7F3E6", iso: "400", isoColor: nil, sub: "CH 135-36 · PROCESS C-41", exp: "36 exp.", dxBg: "#0B1611", seedOffset: 3)
+            case "ilfordHp5":
+                return Stock2DPal(body: "#DFDDD6", secondaryBand: "#151517", headerBand: "#151517", ink: "#151517", accent: "#A5A9AF", brand: "ILFORD", brandColor: "#F7F7F5", series: "HP5 PLUS", seriesColor: "#4B4D52", iso: "400", isoColor: nil, sub: "BLACK & WHITE · 36 EXP", exp: "36 exp.", dxBg: "#141416", seedOffset: 4)
+            case "cinestill800t":
+                return Stock2DPal(body: "#E5DDD0", secondaryBand: "#B62A22", headerBand: "#1D1A18", ink: "#1D1A18", accent: "#B62A22", brand: "CineStill", brandColor: "#F7F3EA", series: "TUNGSTEN", seriesColor: "#1D1A18", iso: "800T", isoColor: "#B62A22", sub: "MOTION PICTURE · C-41", exp: "36 exp.", dxBg: "#171514", seedOffset: 5)
+            default:
+                return Stock2DPal(body: "#F4B41A", secondaryBand: nil, headerBand: "#161412", ink: "#151311", accent: "#C9241B", brand: "Kodak", brandColor: nil, series: "GOLD", seriesColor: "#C9241B", iso: "200", isoColor: nil, sub: "GB 135-36 · color print film", exp: "36 exp.", dxBg: "#161412", seedOffset: 0)
             }
         }()
 
+        let lipRight = side == "start"
         let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
         ctx.saveGState()
-        if side == "start" {
-            ctx.translateBy(x: slotX + slotW, y: 0)
-            ctx.scaleBy(x: -1, y: 1)
-        } else {
-            ctx.translateBy(x: slotX, y: 0)
-        }
+        ctx.translateBy(x: slotX, y: 0)
 
         let lipW = min(slotW * 0.14, stripH * 0.105)
         let cylW = min(slotW - lipW * 0.85, stripH * 0.72)
-        let cylX = lipW * 0.78
+        let cylX = lipRight ? slotW - lipW * 0.78 - cylW : lipW * 0.78
+        let lipX = lipRight ? slotW - lipW - 3 : -1
         let canH = stripH * 1.18
         let canTop = (stripH - canH) * 0.5
         let canBot = canTop + canH
@@ -2361,12 +2442,15 @@ enum ProceduralMaterials {
         let spoolTop = canTop - spoolH + arc * 0.35
 
         // 1. Ambient Occlusion shadow onto the emerging film strip
+        let seamX = lipRight ? slotW : 0
+        let aoDir: CGFloat = lipRight ? 1 : -1
         if let ao = CGGradient(colorsSpace: cs, colors: [
             cgColor("#080604", alpha: 0.62), cgColor("#0C0906", alpha: 0.22), cgColor("#0C0906", alpha: 0.0)
         ] as CFArray, locations: [0, 0.42, 1]) {
             ctx.saveGState()
-            ctx.clip(to: CGRect(x: -cylW * 0.28, y: 0, width: cylW * 0.28 + 2, height: stripH))
-            ctx.drawLinearGradient(ao, start: .zero, end: CGPoint(x: -cylW * 0.28, y: 0), options: [])
+            let aoRect = lipRight ? CGRect(x: slotW - 2, y: 0, width: cylW * 0.28 + 2, height: stripH) : CGRect(x: -cylW * 0.28, y: 0, width: cylW * 0.28 + 2, height: stripH)
+            ctx.clip(to: aoRect)
+            ctx.drawLinearGradient(ao, start: CGPoint(x: seamX, y: 0), end: CGPoint(x: seamX + aoDir * cylW * 0.28, y: 0), options: [])
             ctx.restoreGState()
         }
 
@@ -2375,9 +2459,9 @@ enum ProceduralMaterials {
             ctx.beginPath()
             ctx.addPath(CGPath(roundedRect: CGRect(x: cylX, y: canTop, width: cylW, height: canH), cornerWidth: arc * 1.2, cornerHeight: arc * 1.2, transform: nil))
             ctx.addPath(CGPath(roundedRect: CGRect(x: spoolX, y: spoolTop, width: spoolW, height: spoolH + 4), cornerWidth: spoolW * 0.12, cornerHeight: spoolW * 0.12, transform: nil))
-            ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: lipW + 4, height: stripH), cornerWidth: 2, cornerHeight: 2, transform: nil))
+            ctx.addPath(CGPath(roundedRect: CGRect(x: lipX, y: 0, width: lipW + 4, height: stripH), cornerWidth: 2, cornerHeight: 2, transform: nil))
         }
-        for (blurMul, dxMul, dyMul, al) in [(0.075, 0.024, 0.048, 0.34), (0.018, 0.006, 0.012, 0.28)] {
+        for (blurMul, dxMul, dyMul, al) in [(0.072, 0.022, 0.044, 0.32), (0.018, 0.005, 0.010, 0.26)] {
             ctx.saveGState()
             ctx.setShadow(offset: CGSize(width: stripH * dxMul * scale, height: -stripH * dyMul * scale), blur: max(2, stripH * blurMul * scale), color: cgColor("#16100A", alpha: al))
             addSilhouette()
@@ -2387,20 +2471,19 @@ enum ProceduralMaterials {
         }
 
         // 3. Light-trap velvet lip flange
-        let flangeRect = CGRect(x: -1, y: canTop + capH * 0.55, width: lipW + 5, height: canH - capH * 1.1)
+        let flangeRect = CGRect(x: lipX, y: canTop + capH * 0.55, width: lipW + 4, height: canH - capH * 1.1)
         let flangePath = CGPath(roundedRect: flangeRect, cornerWidth: lipW * 0.25, cornerHeight: lipW * 0.25, transform: nil)
         ctx.saveGState()
         ctx.addPath(flangePath); ctx.clip()
-        if let fg = CGGradient(colorsSpace: cs, colors: [
-            cgColor("#0C0B0A"), cgColor("#2D2A27"), cgColor("#59534D"), cgColor("#1D1B19"), cgColor("#080706")
-        ] as CFArray, locations: [0, 0.28, 0.55, 0.75, 1]) {
-            ctx.drawLinearGradient(fg, start: .zero, end: CGPoint(x: lipW + 4, y: 0), options: [])
+        let fgCols = lipRight
+            ? [cgColor("#080706"), cgColor("#1D1B19"), cgColor("#544F4A"), cgColor("#282522"), cgColor("#0C0B0A")]
+            : [cgColor("#0C0B0A"), cgColor("#282522"), cgColor("#544F4A"), cgColor("#1D1B19"), cgColor("#080706")]
+        if let fg = CGGradient(colorsSpace: cs, colors: fgCols as CFArray, locations: [0, 0.28, 0.52, 0.75, 1]) {
+            ctx.drawLinearGradient(fg, start: CGPoint(x: lipX, y: 0), end: CGPoint(x: lipX + lipW + 4, y: 0), options: [])
         }
         ctx.restoreGState()
         ctx.setFillColor(cgColor("#090808"))
-        ctx.fill(CGRect(x: 0.5, y: canTop + capH * 0.9, width: lipW * 0.44, height: canH - capH * 1.8))
-        ctx.setFillColor(cgColor("#FFF5E6", alpha: 0.16))
-        ctx.fill(CGRect(x: lipW * 0.46, y: canTop + capH * 0.9, width: max(0.6, lipW * 0.08), height: canH - capH * 1.8))
+        ctx.fill(CGRect(x: lipRight ? lipX + lipW * 0.56 + 3 : lipX + 1.5, y: canTop + capH * 0.9, width: lipW * 0.44, height: canH - capH * 1.8))
 
         // 4. Protruding top spool core with knurling
         let spoolRect = CGRect(x: spoolX, y: spoolTop + arc * 0.6, width: spoolW, height: canTop + 3 - (spoolTop + arc * 0.6))
@@ -2413,7 +2496,7 @@ enum ProceduralMaterials {
         }
         for i in 1..<7 {
             let fx = spoolX + spoolW * CGFloat(i) / 7
-            ctx.setStrokeColor(i <= 2 ? cgColor("#FFFCF4", alpha: 0.22) : cgColor("#000000", alpha: 0.45))
+            ctx.setStrokeColor(i <= 2 ? cgColor("#FFFCF4", alpha: 0.20) : cgColor("#000000", alpha: 0.45))
             ctx.setLineWidth(max(0.5, spoolW * 0.025))
             ctx.move(to: CGPoint(x: fx, y: spoolTop + arc * 0.95))
             ctx.addLine(to: CGPoint(x: fx, y: canTop - 1))
@@ -2422,13 +2505,13 @@ enum ProceduralMaterials {
         ctx.restoreGState()
         let topFace = CGRect(x: spoolX, y: spoolTop, width: spoolW, height: arc * 1.24)
         ctx.setFillColor(cgColor("#1E1F22")); ctx.fillEllipse(in: topFace)
-        ctx.setStrokeColor(cgColor("#FFFFFF", alpha: 0.24)); ctx.setLineWidth(max(0.5, cylW * 0.01)); ctx.strokeEllipse(in: topFace)
+        ctx.setStrokeColor(cgColor("#FFFFFF", alpha: 0.22)); ctx.setLineWidth(max(0.5, cylW * 0.01)); ctx.strokeEllipse(in: topFace)
 
         let bSpoolW = spoolW * 0.72
         ctx.setFillColor(cgColor("#1A1A1D"))
         ctx.fillEllipse(in: CGRect(x: cylX + (cylW - bSpoolW) * 0.5, y: canBot, width: bSpoolW, height: arc))
 
-        // 5. Painted metal cylindrical barrel & industrial label
+        // 5. Painted metal cylindrical barrel & authentic 6-stock industrial label
         let bodyTop = canTop + capH * 0.85
         let bodyH = canH - capH * 1.7
         let barrel = CGMutablePath()
@@ -2442,21 +2525,54 @@ enum ProceduralMaterials {
         ctx.addPath(barrel); ctx.clip()
         ctx.setFillColor(cgColor(pal.body))
         ctx.fill(CGRect(x: cylX, y: bodyTop - arc, width: cylW, height: bodyH + arc * 2))
-        ctx.setFillColor(cgColor(pal.band))
-        ctx.fill(CGRect(x: cylX, y: bodyTop - arc, width: cylW, height: bodyH * 0.09 + arc))
-        ctx.fill(CGRect(x: cylX, y: bodyTop + bodyH * 0.91, width: cylW, height: bodyH * 0.1 + arc))
+        ctx.setFillColor(cgColor(pal.headerBand))
+        ctx.fill(CGRect(x: cylX, y: bodyTop - arc, width: cylW, height: bodyH * 0.075 + arc))
+        ctx.fill(CGRect(x: cylX, y: bodyTop + bodyH * 0.925, width: cylW, height: bodyH * 0.085 + arc))
+
+        let dxW = cylW * 0.19
+        let dxX = lipRight ? cylX + cylW - dxW - cylW * 0.025 : cylX + cylW * 0.025
+        let labelLeft = lipRight ? cylX : dxX + dxW
+        let labelW = cylW - dxW - cylW * 0.025
+
+        if normKind == "kodakUltramax400", let sec = pal.secondaryBand {
+            let blueW = labelW * 0.22
+            let blueX = lipRight ? labelLeft + labelW - blueW : labelLeft
+            ctx.setFillColor(cgColor(sec))
+            ctx.fill(CGRect(x: blueX, y: bodyTop + bodyH * 0.075, width: blueW, height: bodyH * 0.85))
+            ctx.setFillColor(cgColor(pal.accent))
+            ctx.fill(CGRect(x: lipRight ? blueX - cylW * 0.018 : blueX + blueW, y: bodyTop + bodyH * 0.075, width: cylW * 0.018, height: bodyH * 0.85))
+        } else if (normKind == "ilfordHp5" || normKind == "cinestill800t"), let sec = pal.secondaryBand {
+            let sw = labelW * 0.26
+            let sx = lipRight ? labelLeft : labelLeft + labelW - sw
+            ctx.setFillColor(cgColor(sec))
+            ctx.fill(CGRect(x: sx, y: bodyTop + bodyH * 0.075, width: sw, height: bodyH * 0.85))
+        } else if normKind == "kodakPortra400" {
+            let bw = labelW * 0.24
+            let bx = lipRight ? labelLeft + labelW * 0.02 : labelLeft + labelW - bw - labelW * 0.02
+            ctx.setFillColor(cgColor(pal.accent))
+            ctx.fill(CGRect(x: bx, y: bodyTop + bodyH * 0.30, width: bw, height: bodyH * 0.40))
+        } else if normKind == "fujiSuperia400", let sec = pal.secondaryBand {
+            ctx.setFillColor(cgColor(sec))
+            ctx.fill(CGRect(x: labelLeft + labelW * 0.56, y: bodyTop + bodyH * 0.075, width: labelW * 0.16, height: bodyH * 0.85))
+            ctx.setFillColor(cgColor(pal.accent))
+            ctx.fill(CGRect(x: labelLeft + labelW * 0.62, y: bodyTop + bodyH * 0.11, width: labelW * 0.08, height: bodyH * 0.16))
+        } else {
+            let sx = lipRight ? labelLeft : labelLeft + labelW - labelW * 0.12
+            ctx.setFillColor(cgColor(pal.headerBand))
+            ctx.fill(CGRect(x: sx, y: bodyTop + bodyH * 0.075, width: labelW * 0.085, height: bodyH * 0.85))
+            ctx.setFillColor(cgColor(pal.accent))
+            ctx.fill(CGRect(x: lipRight ? sx + labelW * 0.085 : sx - labelW * 0.032, y: bodyTop + bodyH * 0.075, width: labelW * 0.032, height: bodyH * 0.85))
+        }
 
         // 2x6 Metallic DX Matrix
-        let dxW = cylW * 0.19
-        let dxX = cylX + cylW * 0.025
         ctx.setFillColor(cgColor(pal.dxBg))
-        ctx.fill(CGRect(x: dxX, y: bodyTop + bodyH * 0.09, width: dxW, height: bodyH * 0.82))
-        let padY = bodyTop + bodyH * 0.13
+        ctx.fill(CGRect(x: dxX, y: bodyTop + bodyH * 0.075, width: dxW, height: bodyH * 0.85))
+        let padY = bodyTop + bodyH * 0.12
         let cellH = (bodyH * 0.38) / 6
         let cellW = dxW * 0.36
         for r in 0..<6 {
             for c in 0..<2 {
-                let cond = ((r * 3 + c * 5 + (kind == "cinestill" ? 1 : 0)) % 3) != 0
+                let cond = r == 0 || ((r * 3 + c * 5 + pal.seedOffset) % 3) != 0
                 let gx = dxX + dxW * 0.10 + CGFloat(c) * (cellW + dxW * 0.08)
                 let gy = padY + CGFloat(r) * cellH
                 ctx.setFillColor(cgColor(cond ? "#D8DBDF" : "#1E1D1B"))
@@ -2465,35 +2581,47 @@ enum ProceduralMaterials {
         }
         ctx.saveGState()
         ctx.translateBy(x: dxX + dxW * 0.5, y: bodyTop + bodyH * 0.74)
-        ctx.rotate(by: (side == "start" ? -0.5 : 0.5) * .pi)
-        drawTopDownText(ctx: ctx, text: "\(pal.iso)  \(pal.exp)", center: .zero, fontName: "Menlo-Bold", fontSize: max(4, dxW * 0.36), color: cgColor("#F2EDE2"))
+        ctx.rotate(by: 0.5 * .pi)
+        drawTopDownText(ctx: ctx, text: "\(pal.iso)  \(pal.exp)", center: .zero, fontName: "Menlo-Bold", fontSize: max(4, dxW * 0.34), color: cgColor("#F2EDE2"))
         ctx.restoreGState()
 
         ctx.setFillColor(cgColor(pal.accent))
-        ctx.fill(CGRect(x: dxX + dxW + cylW * 0.015, y: bodyTop + bodyH * 0.09, width: max(1.2, cylW * 0.022), height: bodyH * 0.82))
+        ctx.fill(CGRect(x: lipRight ? dxX - max(1.2, cylW * 0.022) : dxX + dxW, y: bodyTop + bodyH * 0.075, width: max(1.2, cylW * 0.022), height: bodyH * 0.85))
 
-        // Vertical typography on cylindrical label
-        let rawBrand = (filmLabel.isEmpty ? "YOHAKU" : filmLabel).replacingOccurrences(of: #"\s*(400|200|800|100|500T|35mm)\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-        let brand = (rawBrand.isEmpty ? "YOHAKU" : rawBrand).uppercased()
+        // Upright vertical typography (zero mirroring!)
+        let textCenterX = labelLeft + labelW * (normKind == "kodakGold200" ? 0.56 : normKind == "kodakUltramax400" ? (lipRight ? 0.40 : 0.60) : 0.50)
         ctx.saveGState()
-        ctx.translateBy(x: cylX + cylW * 0.62, y: bodyTop + bodyH * 0.50)
-        ctx.rotate(by: (side == "start" ? -0.5 : 0.5) * .pi)
-        drawTopDownText(ctx: ctx, text: String(brand.prefix(10)), center: CGPoint(x: 0, y: -cylW * 0.195), fontName: "HelveticaNeue-Bold", fontSize: max(6, min(bodyH * 0.145, cylW * 0.21)), color: cgColor(pal.ink))
-        drawTopDownText(ctx: ctx, text: pal.iso, center: CGPoint(x: 0, y: cylW * 0.04), fontName: "HelveticaNeue-Bold", fontSize: max(8, min(bodyH * 0.25, cylW * 0.34)), color: cgColor(pal.ink))
-        drawTopDownText(ctx: ctx, text: pal.sub, center: CGPoint(x: 0, y: cylW * 0.23), fontName: "Menlo-Regular", fontSize: max(4, min(bodyH * 0.055, cylW * 0.088)), color: cgColor(pal.ink, alpha: 0.82))
+        ctx.translateBy(x: textCenterX, y: bodyTop + bodyH * 0.50)
+        ctx.rotate(by: 0.5 * .pi)
+        let isSideBrand = normKind == "ilfordHp5" || normKind == "cinestill800t" || normKind == "kodakPortra400"
+        let brandOffY: CGFloat = isSideBrand
+            ? (lipRight ? labelW * 0.365 : -labelW * 0.365)
+            : -labelW * 0.24
+        let brandFs: CGFloat = isSideBrand
+            ? max(5.0, min(bodyH * 0.12, labelW * 0.175))
+            : max(5.5, min(bodyH * 0.135, labelW * 0.215))
+        drawTopDownText(ctx: ctx, text: pal.brand, center: CGPoint(x: 0, y: brandOffY), fontName: "HelveticaNeue-Bold", fontSize: brandFs, color: cgColor(pal.brandColor ?? pal.ink))
+        if let ser = pal.series {
+            let serOffY: CGFloat = normKind == "kodakUltramax400" ? (lipRight ? -labelW * 0.49 : labelW * 0.49) : -labelW * 0.075
+            drawTopDownText(ctx: ctx, text: ser, center: CGPoint(x: 0, y: serOffY), fontName: "HelveticaNeue-Bold", fontSize: max(4.5, min(bodyH * 0.072, labelW * 0.11)), color: cgColor(pal.seriesColor ?? pal.accent))
+        }
+        let isoOffY: CGFloat = normKind == "kodakPortra400" ? labelW * 0.08 : normKind == "kodakUltramax400" ? 0.01 * labelW : labelW * 0.09
+        drawTopDownText(ctx: ctx, text: pal.iso, center: CGPoint(x: 0, y: isoOffY), fontName: "HelveticaNeue-Bold", fontSize: max(7.5, min(bodyH * 0.22, labelW * 0.32)), color: cgColor(pal.isoColor ?? pal.ink))
+        let subOffY: CGFloat = normKind == "kodakUltramax400" ? (lipRight ? labelW * 0.21 : labelW * 0.23) : labelW * 0.29
+        drawTopDownText(ctx: ctx, text: pal.sub, center: CGPoint(x: 0, y: subOffY), fontName: "Menlo-Regular", fontSize: max(4, min(bodyH * 0.044, labelW * 0.072)), color: cgColor(pal.ink, alpha: 0.78))
         ctx.restoreGState()
 
-        // 3D Cylindrical lighting & specular wrap OVER label
+        // 3D Cylindrical lighting & controlled specular wrap OVER label
         if let cylG = CGGradient(colorsSpace: cs, colors: [
-            cgColor("#080604", alpha: 0.68), cgColor("#080604", alpha: 0.34),
-            cgColor("#FFFAEB", alpha: 0.08), cgColor("#FFFDF4", alpha: 0.44),
-            cgColor("#FFFCF0", alpha: 0.10), cgColor("#000000", alpha: 0.02),
-            cgColor("#080604", alpha: 0.28), cgColor("#080604", alpha: 0.58),
-            cgColor("#FFF4DA", alpha: 0.16)
-        ] as CFArray, locations: [0, 0.10, 0.22, 0.30, 0.38, 0.58, 0.78, 0.92, 1]) {
+            cgColor("#080604", alpha: 0.62), cgColor("#080604", alpha: 0.28),
+            cgColor("#FFFAEB", alpha: 0.05), cgColor("#FFFDF4", alpha: 0.20),
+            cgColor("#FFFCF0", alpha: 0.08), cgColor("#000000", alpha: 0.02),
+            cgColor("#080604", alpha: 0.24), cgColor("#080604", alpha: 0.52),
+            cgColor("#FFF4DA", alpha: 0.14)
+        ] as CFArray, locations: [0, 0.11, 0.24, 0.32, 0.40, 0.60, 0.79, 0.93, 1]) {
             ctx.drawLinearGradient(cylG, start: CGPoint(x: cylX, y: 0), end: CGPoint(x: cylX + cylW, y: 0), options: [])
         }
-        if let topAO = CGGradient(colorsSpace: cs, colors: [cgColor("#000000", alpha: 0.38), cgColor("#000000", alpha: 0)] as CFArray, locations: [0, 1]) {
+        if let topAO = CGGradient(colorsSpace: cs, colors: [cgColor("#000000", alpha: 0.36), cgColor("#000000", alpha: 0)] as CFArray, locations: [0, 1]) {
             ctx.drawLinearGradient(topAO, start: CGPoint(x: 0, y: bodyTop), end: CGPoint(x: 0, y: bodyTop + bodyH * 0.06), options: [])
         }
         ctx.restoreGState()
@@ -2512,7 +2640,7 @@ enum ProceduralMaterials {
             ctx.saveGState()
             ctx.addPath(cap); ctx.clip()
             if let cg = CGGradient(colorsSpace: cs, colors: [
-                cgColor("#070708"), cgColor("#2C2C30"), cgColor("#8E9096"),
+                cgColor("#070708"), cgColor("#2C2C30"), cgColor("#83858C"),
                 cgColor("#262629"), cgColor("#0A0A0C"), cgColor("#34353A"), cgColor("#101012")
             ] as CFArray, locations: [0, 0.18, 0.28, 0.36, 0.76, 0.92, 1]) {
                 ctx.drawLinearGradient(cg, start: CGPoint(x: cylX - 1.5, y: 0), end: CGPoint(x: cylX + cylW + 1.5, y: 0), options: [])
@@ -2520,7 +2648,7 @@ enum ProceduralMaterials {
             ctx.restoreGState()
 
             let beadY = isTop ? y1 - capH * 0.22 : y0 + capH * 0.22
-            ctx.setStrokeColor(cgColor("#FFFCF5", alpha: 0.44))
+            ctx.setStrokeColor(cgColor("#FFFCF5", alpha: 0.38))
             ctx.setLineWidth(max(0.7, capH * 0.12))
             ctx.move(to: CGPoint(x: cylX, y: beadY))
             ctx.addQuadCurve(to: CGPoint(x: cylX + cylW, y: beadY), control: CGPoint(x: cylX + cylW * 0.5, y: beadY + (isTop ? -arc * 0.45 : arc * 0.45)))
@@ -2530,7 +2658,7 @@ enum ProceduralMaterials {
                 let cy = canTop + capH * 0.17
                 let rimRect = CGRect(x: cylX - cylW * 0.006, y: cy - arc * 0.78, width: cylW * 1.012, height: arc * 1.56)
                 ctx.setFillColor(cgColor("#18181A")); ctx.fillEllipse(in: rimRect)
-                ctx.setStrokeColor(cgColor("#FFFCF6", alpha: 0.28)); ctx.setLineWidth(max(0.5, capH * 0.08)); ctx.strokeEllipse(in: rimRect)
+                ctx.setStrokeColor(cgColor("#FFFCF6", alpha: 0.26)); ctx.setLineWidth(max(0.5, capH * 0.08)); ctx.strokeEllipse(in: rimRect)
             }
         }
 

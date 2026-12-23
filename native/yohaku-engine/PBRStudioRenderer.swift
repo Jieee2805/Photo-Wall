@@ -24,7 +24,9 @@ enum PBRStudioRenderer {
     private static let lock = NSLock()
     private static var deviceCache: MTLDevice?
     private static var hdriCache: CGImage?
+    private static var fastenerHdriCache: CGImage?
     private static var capNormalCache: CGImage?
+    private static var wireNormalCache: CGImage?
     private static var velvetNormalCache: CGImage?
     private static var spriteCache: [String: CGImage] = [:]
 
@@ -65,7 +67,8 @@ enum PBRStudioRenderer {
                 type: req.fastenerType ?? "brassPin",
                 lightAngle: req.lightAngle ?? 132.0,
                 colorHex: req.colorHex ?? "#E8C6C0",
-                size: min(w, h)
+                size: min(w, h),
+                variant: req.variant ?? 0
             )
         }
         guard let img = cg else {
@@ -105,10 +108,11 @@ enum PBRStudioRenderer {
         return rendered
     }
 
-    static func cachedFastenerCGImage(type: String, lightAngle: Double, colorHex: String, size: Int) -> CGImage? {
+    static func cachedFastenerCGImage(type: String, lightAngle: Double, colorHex: String, size: Int, variant: Int = 0) -> CGImage? {
         let qAngle = (Int((lightAngle / 15.0).rounded()) * 15 % 360 + 360) % 360
         let cleanHex = colorHex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let key = "fas|\(type)|\(qAngle)|\(cleanHex)|\(size)"
+        let normVar = ((variant % 4) + 4) % 4
+        let key = "fas|\(type)|\(qAngle)|\(cleanHex)|\(size)|v\(normVar)"
         lock.lock()
         if let hit = spriteCache[key] {
             lock.unlock()
@@ -117,7 +121,7 @@ enum PBRStudioRenderer {
         lock.unlock()
 
         guard let device = getDevice() else { return nil }
-        let scene = buildFastenerScene(type: type, lightAngleDeg: Double(qAngle), colorHex: cleanHex)
+        let scene = buildFastenerScene(type: type, lightAngleDeg: Double(qAngle), colorHex: cleanHex, variant: normVar)
         guard let rendered = snapshotTransparent(scene: scene, cameraName: "mainCam", device: device, width: size, height: size, cleanFloorThreshold: 4) else {
             return nil
         }
@@ -225,14 +229,14 @@ enum PBRStudioRenderer {
             }
         }
 
-        // Primary vertical strip softbox (creates crisp liquid-metal specular stripe on barrel & steel caps)
-        addSoftbox(u0: 0.40, v0: 0.42, rx: 0.042, ry: 0.38, power: 4.0, r: 1.0, g: 0.98, b: 0.94, falloff: 2.8)
+        // Primary vertical strip softbox (tamed to 3.2 so steel caps hold rich tonal depth without clipping)
+        addSoftbox(u0: 0.40, v0: 0.42, rx: 0.042, ry: 0.38, power: 3.2, r: 1.0, g: 0.98, b: 0.94, falloff: 2.8)
         // Secondary broader warm key diffused softbox on upper-left
-        addSoftbox(u0: 0.32, v0: 0.24, rx: 0.16, ry: 0.20, power: 2.2, r: 1.0, g: 0.95, b: 0.87, falloff: 2.2)
+        addSoftbox(u0: 0.32, v0: 0.24, rx: 0.16, ry: 0.20, power: 1.9, r: 1.0, g: 0.95, b: 0.87, falloff: 2.2)
         // Cool right-edge rim strip defining cylindrical silhouette against light paper
-        addSoftbox(u0: 0.67, v0: 0.45, rx: 0.036, ry: 0.36, power: 2.1, r: 0.86, g: 0.92, b: 1.0, falloff: 2.6)
+        addSoftbox(u0: 0.67, v0: 0.45, rx: 0.036, ry: 0.36, power: 1.9, r: 0.86, g: 0.92, b: 1.0, falloff: 2.6)
         // Overhead soft diffuser illuminating top crimped cap deck and knurled spool ribs
-        addSoftbox(u0: 0.50, v0: 0.08, rx: 0.48, ry: 0.14, power: 1.4, r: 0.99, g: 0.98, b: 0.95, falloff: 2.0)
+        addSoftbox(u0: 0.50, v0: 0.08, rx: 0.48, ry: 0.14, power: 1.2, r: 0.99, g: 0.98, b: 0.95, falloff: 2.0)
 
         let cs = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.last.rawValue)
@@ -248,6 +252,106 @@ enum PBRStudioRenderer {
         lock.lock()
         hdriCache = img
         lock.unlock()
+        return img
+    }
+
+    // Dedicated grazed off-axis HDRI for small hardware fasteners (eliminates blown-out white glare!)
+    private static func getFastenerStudioHDRI() -> CGImage {
+        lock.lock()
+        if let hit = fastenerHdriCache { lock.unlock(); return hit }
+        lock.unlock()
+
+        let w = 512, h = 256
+        var floats = [Float](repeating: 0, count: w * h * 4)
+
+        func addSoftbox(u0: Float, v0: Float, rx: Float, ry: Float, power: Float, r: Float, g: Float, b: Float, falloff: Float = 2.4) {
+            for y in 0..<h {
+                let v = (Float(y) + 0.5) / Float(h)
+                let dy = abs(v - v0) / ry
+                if dy > 1.8 { continue }
+                for x in 0..<w {
+                    let u = (Float(x) + 0.5) / Float(w)
+                    var du = abs(u - u0)
+                    if du > 0.5 { du = 1.0 - du }
+                    du /= rx
+                    if du > 1.8 { continue }
+                    let d = max(0, 1.0 - pow(max(du, dy), falloff))
+                    if d <= 0 { continue }
+                    let k = pow(d, 1.7) * power
+                    let idx = (y * w + x) * 4
+                    floats[idx] += k * r
+                    floats[idx + 1] += k * g
+                    floats[idx + 2] += k * b
+                }
+            }
+        }
+
+        // Deep charcoal cyclorama so brushed brass, gunmetal & satin porcelain show full dynamic gradients
+        for y in 0..<h {
+            let v = Float(y) / Float(h)
+            let horizon = exp(-pow((v - 0.52) * 3.4, 2.0)) * 0.16
+            let sky = max(0, 0.45 - v) * 0.14
+            let table = max(0, v - 0.58) * 0.36
+            let baseR: Float = 0.038 + horizon * 1.02 + sky * 0.96 + table * 1.06
+            let baseG: Float = 0.039 + horizon * 1.00 + sky * 0.99 + table * 0.99
+            let baseB: Float = 0.044 + horizon * 0.96 + sky * 1.06 + table * 0.90
+            for x in 0..<w {
+                let idx = (y * w + x) * 4
+                floats[idx] = baseR
+                floats[idx + 1] = baseG
+                floats[idx + 2] = baseB
+                floats[idx + 3] = 1.0
+            }
+        }
+
+        // Grazed off-axis warm key softbox (never straight overhead along camera axis)
+        addSoftbox(u0: 0.28, v0: 0.34, rx: 0.14, ry: 0.22, power: 1.85, r: 1.0, g: 0.95, b: 0.87, falloff: 2.3)
+        // Restrained overhead diffused fill for satin top planes
+        addSoftbox(u0: 0.48, v0: 0.10, rx: 0.36, ry: 0.12, power: 0.72, r: 0.98, g: 0.97, b: 0.94, falloff: 2.2)
+        // Cool right grazing rim carving out bevel contours and wire thickness
+        addSoftbox(u0: 0.76, v0: 0.42, rx: 0.048, ry: 0.30, power: 1.25, r: 0.86, g: 0.92, b: 1.0, falloff: 2.6)
+
+        let cs = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(rawValue: CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.last.rawValue)
+        let data = floats.withUnsafeBufferPointer { Data(buffer: $0) }
+        let provider = CGDataProvider(data: data as CFData)!
+        let img = CGImage(
+            width: w, height: h,
+            bitsPerComponent: 32, bitsPerPixel: 128, bytesPerRow: w * 16,
+            space: cs, bitmapInfo: bitmapInfo, provider: provider,
+            decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )!
+
+        lock.lock(); fastenerHdriCache = img; lock.unlock()
+        return img
+    }
+
+    // Longitudinal drawn-wire brushed brass normal map (for cylindrical paperclip wires)
+    private static func getBrushedWireNormalMap() -> CGImage {
+        lock.lock()
+        if let hit = wireNormalCache { lock.unlock(); return hit }
+        lock.unlock()
+        let w = 256, h = 512
+        var rng = ProceduralMaterials.RNG(seed: 0xB4A55123)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let p = ctx.data!.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        var streaks = [Float](repeating: 0, count: w)
+        for x in 0..<w { streaks[x] = Float(rng.range(-0.14, 0.14)) }
+        for y in 0..<h {
+            for x in 0..<w {
+                let nx = streaks[x] + Float(rng.range(-0.025, 0.025))
+                let ny = Float(sin(Double(y) * 0.25) * 0.02 + rng.range(-0.015, 0.015))
+                let nz = sqrt(max(0.1, 1.0 - nx * nx - ny * ny))
+                let i = (y * w + x) * 4
+                p[i] = UInt8(max(0, min(255, (nx * 0.5 + 0.5) * 255)))
+                p[i + 1] = UInt8(max(0, min(255, (ny * 0.5 + 0.5) * 255)))
+                p[i + 2] = UInt8(max(0, min(255, (nz * 0.5 + 0.5) * 255)))
+                p[i + 3] = 255
+            }
+        }
+        let img = ctx.makeImage()!
+        lock.lock(); wireNormalCache = img; lock.unlock()
         return img
     }
 
@@ -1232,47 +1336,90 @@ enum PBRStudioRenderer {
         return dstCtx.makeImage()!
     }
 
-    private static func buildFastenerScene(type: String, lightAngleDeg: Double, colorHex: String) -> SCNScene {
+    private static func buildFastenerScene(type: String, lightAngleDeg: Double, colorHex: String, variant: Int = 0) -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = NSColor.clear
-        scene.lightingEnvironment.contents = getStudioHDRI()
-        scene.lightingEnvironment.intensity = 1.28
+        scene.lightingEnvironment.contents = getFastenerStudioHDRI()
+        scene.lightingEnvironment.intensity = 1.05
 
         let steelMat = SCNMaterial()
         steelMat.lightingModel = .physicallyBased
-        steelMat.diffuse.contents = NSColor(srgbRed: 0.84, green: 0.86, blue: 0.89, alpha: 1)
-        steelMat.metalness.contents = 0.96
-        steelMat.roughness.contents = 0.18
+        steelMat.diffuse.contents = NSColor(srgbRed: 0.58, green: 0.61, blue: 0.65, alpha: 1)
+        steelMat.metalness.contents = 0.88
+        steelMat.roughness.contents = 0.42
+        steelMat.clearCoat.contents = 0.0
+        steelMat.normal.contents = getCapNormalMap()
+        steelMat.normal.intensity = 0.45
 
         let brassMat = SCNMaterial()
         brassMat.lightingModel = .physicallyBased
-        brassMat.diffuse.contents = NSColor(srgbRed: 0.84, green: 0.65, blue: 0.28, alpha: 1)
-        brassMat.metalness.contents = 0.96
-        brassMat.roughness.contents = 0.14
-        brassMat.clearCoat.contents = 0.85
-        brassMat.clearCoatRoughness.contents = 0.06
+        brassMat.diffuse.contents = NSColor(srgbRed: 0.78, green: 0.58, blue: 0.23, alpha: 1)
+        brassMat.metalness.contents = 0.90
+        brassMat.roughness.contents = 0.28
+        brassMat.clearCoat.contents = 0.26
+        brassMat.clearCoatRoughness.contents = 0.22
         brassMat.normal.contents = getCapNormalMap()
-        brassMat.normal.intensity = 0.28
+        brassMat.normal.intensity = 0.42
+
+        let wireBrassMat = SCNMaterial()
+        wireBrassMat.lightingModel = .physicallyBased
+        wireBrassMat.diffuse.contents = NSColor(srgbRed: 0.76, green: 0.53, blue: 0.16, alpha: 1)
+        wireBrassMat.metalness.contents = 0.98
+        wireBrassMat.roughness.contents = 0.14
+        wireBrassMat.clearCoat.contents = 0.65
+        wireBrassMat.clearCoatRoughness.contents = 0.06
+        wireBrassMat.normal.contents = getBrushedWireNormalMap()
+        wireBrassMat.normal.intensity = 0.16
+
+        let nailSteelMat = SCNMaterial()
+        nailSteelMat.lightingModel = .physicallyBased
+        nailSteelMat.diffuse.contents = NSColor(srgbRed: 0.48, green: 0.50, blue: 0.54, alpha: 1)
+        nailSteelMat.metalness.contents = 0.78
+        nailSteelMat.roughness.contents = 0.44
+        nailSteelMat.clearCoat.contents = 0.0
+        nailSteelMat.normal.contents = getCapNormalMap()
+        nailSteelMat.normal.intensity = 0.48
+
+        // Organic deterministic 3D insertion lean variants anchored at paper-pierce pivot (0,0,0)
+        let pinTilts: [(Float, Float)] = [
+            (-0.22,  0.20),
+            (-0.26, -0.24),
+            (-0.10,  0.08),
+            ( 0.16, -0.28),
+        ]
+        let tilt = pinTilts[((variant % 4) + 4) % 4]
 
         let holder = SCNNode()
         scene.rootNode.addChildNode(holder)
 
-        // Default camera looks straight down onto +Z surface (paper lies at z = 0)
-        var camFOV: CGFloat = 18
-        var camZ: Float = 8.5
+        var camFOV: CGFloat = 19
+        var camPos = SCNVector3(0, 0, 8.8)
+        var camTarget = SCNVector3(0, 0, 0)
+        var keyZ: Float = 5.4
+        var keyIntensity: CGFloat = 560
+        var fillIntensity: CGFloat = 170
+        var shadowRadius: CGFloat = 6.0
+        var shadowOpacity: CGFloat = 0.42
 
         switch type {
         case "brassPin":
+            let shank = SCNNode(geometry: SCNCylinder(radius: 0.052, height: 0.34))
+            shank.geometry?.materials = [steelMat]
+            shank.eulerAngles.x = .pi * 0.5
+            shank.position = SCNVector3(0, 0, 0.14)
+            shank.castsShadow = true
+            holder.addChildNode(shank)
             let prof: [(r: Float, y: Float)] = [
-                (0.00, 0.02), (0.76, 0.02), (0.78, 0.07), (0.75, 0.12),
-                (0.62, 0.16), (0.50, 0.24), (0.34, 0.34), (0.14, 0.39), (0.00, 0.40),
+                (0.00, 0.00), (0.72, 0.00), (0.78, 0.04), (0.80, 0.09), (0.76, 0.14),
+                (0.64, 0.18), (0.50, 0.25), (0.33, 0.33), (0.14, 0.37), (0.00, 0.38),
             ]
             let head = SCNNode(geometry: buildLatheGeometry(profile: prof, segments: 96))
             head.geometry?.materials = [brassMat]
             head.eulerAngles.x = .pi * 0.5
-            head.position = SCNVector3(0, 0, 0.04)
+            head.position = SCNVector3(0, 0, 0.24)
             head.castsShadow = true
             holder.addChildNode(head)
+            holder.eulerAngles = SCNVector3(tilt.0, tilt.1, 0)
 
         case "corkPin":
             let cork = makeCorkTextures()
@@ -1280,21 +1427,28 @@ enum PBRStudioRenderer {
             corkMat.lightingModel = .physicallyBased
             corkMat.diffuse.contents = cork.albedo
             corkMat.normal.contents = cork.normal
-            corkMat.normal.intensity = 0.85
+            corkMat.normal.intensity = 1.15
             corkMat.metalness.contents = 0.0
-            corkMat.roughness.contents = 0.92
-            let collar = SCNNode(geometry: SCNTorus(ringRadius: 0.72, pipeRadius: 0.065))
+            corkMat.roughness.contents = 0.94
+            let shank = SCNNode(geometry: SCNCylinder(radius: 0.05, height: 0.28))
+            shank.geometry?.materials = [steelMat]
+            shank.eulerAngles.x = .pi * 0.5
+            shank.position = SCNVector3(0, 0, 0.12)
+            shank.castsShadow = true
+            holder.addChildNode(shank)
+            let collar = SCNNode(geometry: SCNTorus(ringRadius: 0.72, pipeRadius: 0.072))
             collar.geometry?.materials = [brassMat]
             collar.eulerAngles.x = .pi * 0.5
-            collar.position = SCNVector3(0, 0, 0.07)
+            collar.position = SCNVector3(0, 0, 0.22)
             collar.castsShadow = true
             holder.addChildNode(collar)
-            let cap = SCNNode(geometry: SCNCylinder(radius: 0.69, height: 0.32))
+            let cap = SCNNode(geometry: SCNCylinder(radius: 0.69, height: 0.34))
             cap.geometry?.materials = [corkMat]
             cap.eulerAngles.x = .pi * 0.5
-            cap.position = SCNVector3(0, 0, 0.22)
+            cap.position = SCNVector3(0, 0, 0.36)
             cap.castsShadow = true
             holder.addChildNode(cap)
+            holder.eulerAngles = SCNVector3(tilt.0 * 0.85, tilt.1 * 0.85, 0)
 
         case "woodPushPin":
             let wood = makeWoodTextures()
@@ -1302,131 +1456,148 @@ enum PBRStudioRenderer {
             woodMat.lightingModel = .physicallyBased
             woodMat.diffuse.contents = wood.albedo
             woodMat.normal.contents = wood.normal
-            woodMat.normal.intensity = 0.55
-            woodMat.roughness.contents = 0.44
-            woodMat.clearCoat.contents = 0.35
-            woodMat.clearCoatRoughness.contents = 0.25
+            woodMat.normal.intensity = 0.72
+            woodMat.roughness.contents = 0.50
+            woodMat.clearCoat.contents = 0.22
+            woodMat.clearCoatRoughness.contents = 0.30
             let prof: [(r: Float, y: Float)] = [
-                (0.00, 0.00), (0.68, 0.00), (0.72, 0.09), (0.58, 0.16),
-                (0.32, 0.30), (0.28, 0.48), (0.42, 0.64), (0.54, 0.72),
+                (0.00, 0.00), (0.68, 0.00), (0.74, 0.08), (0.58, 0.16),
+                (0.30, 0.30), (0.26, 0.48), (0.40, 0.62), (0.54, 0.72),
                 (0.50, 0.82), (0.25, 0.86), (0.00, 0.86),
             ]
             let pin = SCNNode(geometry: buildLatheGeometry(profile: prof, segments: 96))
             pin.geometry?.materials = [woodMat]
             pin.eulerAngles.x = .pi * 0.5
-            pin.position = SCNVector3(0, 0, 0.12)
+            pin.position = SCNVector3(0, 0, 0.18)
             pin.castsShadow = true
             holder.addChildNode(pin)
-            let needle = SCNNode(geometry: SCNCylinder(radius: 0.045, height: 0.42))
+            let needle = SCNNode(geometry: SCNCylinder(radius: 0.048, height: 0.42))
             needle.geometry?.materials = [steelMat]
             needle.eulerAngles.x = .pi * 0.5
-            needle.position = SCNVector3(0, 0, 0.02)
+            needle.position = SCNVector3(0, 0, 0.10)
             needle.castsShadow = true
             holder.addChildNode(needle)
+            holder.eulerAngles = SCNVector3(tilt.0 * 0.9, tilt.1 * 0.9, 0)
 
         case "mapPin":
-            let tint = (colorHex == "#E8C6C0" || colorHex.isEmpty) ? "#F3EDE2" : colorHex
+            let tint = (colorHex == "#E8C6C0" || colorHex.isEmpty) ? "#EEE8DC" : colorHex
             let rgb = ProceduralMaterials.parseHex(tint)
             let pearlMat = SCNMaterial()
             pearlMat.lightingModel = .physicallyBased
             pearlMat.diffuse.contents = NSColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1)
-            pearlMat.metalness.contents = 0.08
-            pearlMat.roughness.contents = 0.12
-            pearlMat.clearCoat.contents = 1.0
-            pearlMat.clearCoatRoughness.contents = 0.025
-            let needle = SCNNode(geometry: SCNCylinder(radius: 0.048, height: 0.72))
+            pearlMat.metalness.contents = 0.04
+            pearlMat.roughness.contents = 0.22
+            pearlMat.clearCoat.contents = 0.52
+            pearlMat.clearCoatRoughness.contents = 0.14
+            let needle = SCNNode(geometry: SCNCylinder(radius: 0.05, height: 0.72))
             needle.geometry?.materials = [steelMat]
-            needle.eulerAngles = SCNVector3(.pi * 0.5 - 0.18, 0, -0.14)
-            needle.position = SCNVector3(0.06, -0.05, 0.34)
+            needle.eulerAngles.x = .pi * 0.5
+            needle.position = SCNVector3(0, 0, 0.36)
             needle.castsShadow = true
             holder.addChildNode(needle)
-            let head = SCNNode(geometry: SCNSphere(radius: 0.54))
+            let collar = SCNNode(geometry: SCNTorus(ringRadius: 0.16, pipeRadius: 0.045))
+            collar.geometry?.materials = [brassMat]
+            collar.eulerAngles.x = .pi * 0.5
+            collar.position = SCNVector3(0, 0, 0.44)
+            collar.castsShadow = true
+            holder.addChildNode(collar)
+            let head = SCNNode(geometry: SCNSphere(radius: 0.52))
             (head.geometry as? SCNSphere)?.segmentCount = 96
             head.geometry?.materials = [pearlMat]
-            head.position = SCNVector3(0.11, -0.10, 0.72)
+            head.position = SCNVector3(0, 0, 0.76)
             head.castsShadow = true
             holder.addChildNode(head)
+            holder.eulerAngles = SCNVector3(tilt.0 * 1.15, tilt.1 * 1.15, 0)
 
         case "fineNail":
-            let needle = SCNNode(geometry: SCNCylinder(radius: 0.062, height: 0.58))
-            needle.geometry?.materials = [steelMat]
-            needle.eulerAngles = SCNVector3(.pi * 0.5 - 0.22, 0, -0.18)
-            needle.position = SCNVector3(0.05, -0.04, 0.26)
+            keyIntensity = 420
+            let needle = SCNNode(geometry: SCNCylinder(radius: 0.062, height: 0.62))
+            needle.geometry?.materials = [nailSteelMat]
+            needle.eulerAngles.x = .pi * 0.5
+            needle.position = SCNVector3(0, 0, 0.30)
             needle.castsShadow = true
             holder.addChildNode(needle)
             let prof: [(r: Float, y: Float)] = [
-                (0.00, 0.00), (0.48, 0.00), (0.50, 0.05), (0.44, 0.11), (0.20, 0.14), (0.00, 0.15)
+                (0.00, 0.00), (0.46, 0.00), (0.49, 0.04), (0.46, 0.10), (0.36, 0.16), (0.20, 0.20), (0.00, 0.21)
             ]
             let head = SCNNode(geometry: buildLatheGeometry(profile: prof, segments: 96))
-            head.geometry?.materials = [steelMat]
-            head.eulerAngles = SCNVector3(.pi * 0.5 - 0.22, 0, -0.18)
-            head.position = SCNVector3(0.11, -0.08, 0.54)
+            head.geometry?.materials = [nailSteelMat]
+            head.eulerAngles.x = .pi * 0.5
+            head.position = SCNVector3(0, 0, 0.58)
             head.castsShadow = true
             holder.addChildNode(head)
+            holder.eulerAngles = SCNVector3(tilt.0 * 1.25, tilt.1 * 1.25, 0)
 
         case "woodenPeg":
             camFOV = 22
-            camZ = 10.5
+            camPos = SCNVector3(0.25, -0.85, 10.6)
+            camTarget = SCNVector3(0, 0, 0.22)
             let wood = makeWoodTextures(baseHex: "#CAA06D", grainHex: "#7A4C24")
             let woodMat = SCNMaterial()
             woodMat.lightingModel = .physicallyBased
             woodMat.diffuse.contents = wood.albedo
             woodMat.normal.contents = wood.normal
-            woodMat.normal.intensity = 0.70
-            woodMat.roughness.contents = 0.66
-            // Twin beveled birchwood jaws gripping downward with authentic center fulcrum slot
-            for xSide: Float in [-0.25, 0.25] {
-                let jaw = SCNBox(width: 0.42, height: 2.38, length: 0.42, chamferRadius: 0.05)
+            woodMat.normal.intensity = 0.78
+            woodMat.roughness.contents = 0.68
+            for xSide: Float in [-0.26, 0.26] {
+                let jaw = SCNBox(width: 0.42, height: 2.38, length: 0.44, chamferRadius: 0.055)
                 jaw.materials = [woodMat]
                 let jn = SCNNode(geometry: jaw)
                 jn.position = SCNVector3(xSide, 0, 0.26)
                 jn.castsShadow = true
                 holder.addChildNode(jn)
             }
-            // Dark steel center fulcrum pin & recess shadow
-            let pinBar = SCNNode(geometry: SCNCylinder(radius: 0.10, height: 1.00))
+            let pinBar = SCNNode(geometry: SCNCylinder(radius: 0.10, height: 1.04))
             pinBar.geometry?.materials = [steelMat]
             pinBar.eulerAngles.z = .pi * 0.5
             pinBar.position = SCNVector3(0, 0, 0.30)
             holder.addChildNode(pinBar)
-            // Actual 3D swept helical steel coil spring cleanly hugging outside the wooden jaws!
             var helixPts: [SCNVector3] = []
             for i in 0...84 {
                 let t = Float(i) / 84.0
                 let ang = t * Float.pi * 6.0
-                let x = -0.50 + t * 1.00
+                let x = -0.52 + t * 1.04
                 let y = cos(ang) * 0.25
-                let z = 0.26 + sin(ang) * 0.305
+                let z = 0.26 + sin(ang) * 0.315
                 helixPts.append(SCNVector3(x, y, z))
             }
-            let springNode = SCNNode(geometry: buildTubeGeometry(points: helixPts, radius: 0.048, radialSegments: 16))
+            let springNode = SCNNode(geometry: buildTubeGeometry(points: helixPts, radius: 0.050, radialSegments: 16))
             springNode.geometry?.materials = [steelMat]
             springNode.castsShadow = true
             holder.addChildNode(springNode)
+            let liftRoll: Float = [0.0, 0.07, -0.07, 0.04][variant % 4]
+            holder.eulerAngles = SCNVector3(0.05, liftRoll, 0)
 
-        default: // clip (3D swept tubular brass wire paperclip with Z-depth crossover!)
+        default: // clip (3D brushed-brass wire paperclip with unmistakable depth, overlap & angled perspective!)
+            scene.lightingEnvironment.contents = getStudioHDRI()
+            scene.lightingEnvironment.intensity = 0.88
             camFOV = 22
-            camZ = 9.5
+            camPos = SCNVector3(1.10, -2.60, 8.0)
+            camTarget = SCNVector3(0, 0.04, 0.20)
+            keyZ = 3.6
+            keyIntensity = 580
+            fillIntensity = 55
+            shadowRadius = 2.6
+            shadowOpacity = 0.54
             let rawPts: [(Float, Float, Float)] = [
-                (-0.46,  0.38, 0.06),
-                (-0.46, -0.58, 0.06),
-                (-0.34, -0.88, 0.08),
-                (-0.02, -0.96, 0.10),
-                ( 0.30, -0.88, 0.12),
-                ( 0.44, -0.58, 0.14),
-                ( 0.44,  0.66, 0.18),
-                ( 0.34,  0.94, 0.20),
-                ( 0.08,  1.02, 0.20),
-                (-0.16,  0.94, 0.18),
-                (-0.24,  0.68, 0.14),
-                (-0.24, -0.34, 0.10),
-                (-0.16, -0.56, 0.09),
-                ( 0.02, -0.60, 0.08),
-                ( 0.18, -0.54, 0.09),
-                ( 0.22, -0.32, 0.11),
-                ( 0.22,  0.46, 0.14),
+                (-0.46,  0.38, 0.08),
+                (-0.46, -0.58, 0.08),
+                (-0.34, -0.88, 0.11),
+                (-0.02, -0.96, 0.15),
+                ( 0.30, -0.88, 0.20),
+                ( 0.44, -0.58, 0.26),
+                ( 0.44,  0.66, 0.38),
+                ( 0.34,  0.94, 0.44),
+                ( 0.08,  1.02, 0.44),
+                (-0.16,  0.94, 0.38),
+                (-0.24,  0.68, 0.28),
+                (-0.24, -0.34, 0.16),
+                (-0.16, -0.56, 0.14),
+                ( 0.02, -0.60, 0.12),
+                ( 0.18, -0.54, 0.16),
+                ( 0.22, -0.32, 0.23),
+                ( 0.22,  0.46, 0.34),
             ]
-            // Smooth Catmull-Rom interpolation so wire arcs are silk-smooth at 400% zoom!
             var smooth: [SCNVector3] = []
             func interp(_ a: (Float, Float, Float), _ b: (Float, Float, Float), _ c: (Float, Float, Float), _ d: (Float, Float, Float), _ t: Float) -> SCNVector3 {
                 let t2 = t * t, t3 = t2 * t
@@ -1445,10 +1616,12 @@ enum PBRStudioRenderer {
                 }
             }
             if let last = rawPts.last { smooth.append(SCNVector3(last.0, last.1, last.2)) }
-            let wireNode = SCNNode(geometry: buildTubeGeometry(points: smooth, radius: 0.082, radialSegments: 20))
-            wireNode.geometry?.materials = [brassMat]
+            let wireNode = SCNNode(geometry: buildTubeGeometry(points: smooth, radius: 0.095, radialSegments: 24))
+            wireNode.geometry?.materials = [wireBrassMat]
             wireNode.castsShadow = true
             holder.addChildNode(wireNode)
+            let liftRoll: Float = [0.0, 0.08, -0.07, -0.04][variant % 4]
+            holder.eulerAngles = SCNVector3(0.06, liftRoll, 0)
         }
 
         // Shadow catcher plane right at paper surface (pure white diffuse = strictly alpha 0 where unshadowed!)
@@ -1460,7 +1633,7 @@ enum PBRStudioRenderer {
         let spNode = SCNNode(geometry: sp)
         spNode.position = SCNVector3(0, 0, -0.01)
         spNode.castsShadow = false
-        spNode.opacity = 0.38
+        spNode.opacity = shadowOpacity
         scene.rootNode.addChildNode(spNode)
 
         // Key light rotated cleanly to match doc.photowall.lightAngle!
@@ -1468,29 +1641,40 @@ enum PBRStudioRenderer {
         let keyNode = SCNNode()
         let keyLight = SCNLight()
         keyLight.type = .directional
-        keyLight.intensity = 760
+        keyLight.intensity = keyIntensity
         keyLight.castsShadow = true
         keyLight.shadowMode = .forward
-        keyLight.shadowRadius = 7
+        keyLight.shadowRadius = shadowRadius
         keyLight.shadowSampleCount = 16
         keyLight.shadowMapSize = CGSize(width: 1024, height: 1024)
         keyLight.orthographicScale = 3.2
         keyLight.shadowBias = 0.04
         keyLight.zNear = 0.5
         keyLight.zFar = 20.0
-        keyLight.shadowColor = NSColor(srgbRed: 0.12, green: 0.08, blue: 0.05, alpha: 0.85)
+        keyLight.shadowColor = NSColor(srgbRed: 0.10, green: 0.07, blue: 0.04, alpha: 0.88)
         keyNode.light = keyLight
-        keyNode.position = SCNVector3(cos(rad) * 3.8, -sin(rad) * 3.8, 5.8)
+        keyNode.position = SCNVector3(cos(rad) * 3.8, -sin(rad) * 3.8, keyZ)
         keyNode.look(at: SCNVector3(0, 0, 0))
         scene.rootNode.addChildNode(keyNode)
+
+        // Subtle cool grazing rim fill for separation on darker metals
+        let fillNode = SCNNode()
+        let fillLight = SCNLight()
+        fillLight.type = .directional
+        fillLight.intensity = fillIntensity
+        fillLight.temperature = 7200
+        fillNode.light = fillLight
+        fillNode.position = SCNVector3(-cos(rad) * 3.6, sin(rad) * 3.6, 3.2)
+        fillNode.look(at: SCNVector3(0, 0, 0))
+        scene.rootNode.addChildNode(fillNode)
 
         let camNode = SCNNode()
         camNode.name = "mainCam"
         let cam = SCNCamera()
         cam.fieldOfView = camFOV
         camNode.camera = cam
-        camNode.position = SCNVector3(0, 0, camZ)
-        camNode.look(at: SCNVector3(0, 0, 0))
+        camNode.position = camPos
+        camNode.look(at: camTarget)
         scene.rootNode.addChildNode(camNode)
 
         return scene

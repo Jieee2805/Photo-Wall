@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { STYLE_LIST } from '@shared/palettes';
+import { prewarmPbrSprites } from '../canvas/pbrProps';
 import { useStudioStore } from '../store/useStudioStore';
 
 const STYLE_NAME_MAP: Record<string, string> = Object.fromEntries(STYLE_LIST.map((s) => [s.id, s.name]));
@@ -453,6 +454,45 @@ export const TopBar: React.FC = () => {
                   </span>
                 </span>
               </label>
+              <div className="pt-2.5 space-y-1.5" style={{ borderTop: '1px solid var(--hairline)' }}>
+                <div className="text-[10px] tracking-[0.06em] font-medium" style={{ color: 'var(--ink-muted)' }}>
+                  实验性功能 (Beta)
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={doc.materialRenderMode === 'pbr3d'}
+                    className="mt-0.5 accent-[#4A6274]"
+                    onChange={(e) => {
+                      const nextMode = e.target.checked ? 'pbr3d' : 'classic2d';
+                      setDoc((p) => {
+                        const updated = { ...p, materialRenderMode: nextMode as 'classic2d' | 'pbr3d' };
+                        if (nextMode === 'pbr3d') prewarmPbrSprites(updated);
+                        return updated;
+                      });
+                      showToast(
+                        nextMode === 'pbr3d'
+                          ? '已开启 3D 实体材质 (Beta)：固定物与胶卷暗盒切换为 Metal PBR 渲染'
+                          : '已切回经典手绘材质（默认）'
+                      );
+                    }}
+                  />
+                  <span className="text-[11.5px] leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>3D 实体材质</span>
+                      <span
+                        className="px-1.5 py-[1px] rounded text-[9px] font-semibold tracking-[0.04em]"
+                        style={{ background: 'rgba(74,98,116,0.14)', color: 'var(--accent-indigo)' }}
+                      >
+                        Beta
+                      </span>
+                    </span>
+                    <span className="block text-[10px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                      开启后使用 macOS Metal 3D PBR 渲染固定物与胶卷暗盒；默认关闭，使用经典手绘材质。
+                    </span>
+                  </span>
+                </label>
+              </div>
             </div>
           )}
         </div>

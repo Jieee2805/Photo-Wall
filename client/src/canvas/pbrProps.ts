@@ -1,4 +1,5 @@
 import { normalizeFilmCartridge } from '@shared/palettes';
+import type { CollageDocument } from '@shared/types';
 
 // Shared exact anchor constants matching native/yohaku-engine/PBRStudioRenderer.swift verbatim!
 export const CANISTER_ANCHOR = {
@@ -23,7 +24,13 @@ export const PBR_FASTENER_TYPES = new Set([
 export const FASTENER_PIN_SPRITE_SCALE = 3.45;
 export const FASTENER_CLAMP_SPRITE_SCALE = 3.7;
 
-const imageCache = new Map<string, HTMLImageElement | 'loading' | 'error'>();
+type ErrorEntry = { status: 'error'; retryAt: number; attempts: number };
+type CacheEntry = HTMLImageElement | 'loading' | ErrorEntry;
+
+const MAX_RETRIES = 3;
+const RETRY_DELAY_MS = 1500;
+
+const imageCache = new Map<string, CacheEntry>();
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -46,7 +53,13 @@ export function getPbrVersion(): number {
 function requestImage(url: string): HTMLImageElement | null {
   const entry = imageCache.get(url);
   if (entry instanceof HTMLImageElement) return entry;
-  if (entry === 'loading' || entry === 'error') return null;
+  if (entry === 'loading') return null;
+
+  let attempts = 0;
+  if (entry && entry.status === 'error') {
+    if (entry.attempts >= MAX_RETRIES || Date.now() < entry.retryAt) return null;
+    attempts = entry.attempts;
+  }
 
   imageCache.set(url, 'loading');
   const img = new Image();
@@ -56,7 +69,15 @@ function requestImage(url: string): HTMLImageElement | null {
     notifyReady();
   };
   img.onerror = () => {
-    imageCache.set(url, 'error');
+    const nextAttempts = attempts + 1;
+    imageCache.set(url, {
+      status: 'error',
+      attempts: nextAttempts,
+      retryAt: Date.now() + RETRY_DELAY_MS * nextAttempts,
+    });
+    if (nextAttempts < MAX_RETRIES) {
+      setTimeout(() => notifyReady(), RETRY_DELAY_MS * nextAttempts + 50);
+    }
   };
   img.src = url;
   return null;
@@ -76,7 +97,6 @@ export function getCanisterPBRImage(
   const norm = normalizeFilmCartridge(stock);
   if (norm === 'none') return null;
   const targetW = pixelWidth <= 360 ? 640 : pixelWidth <= 820 ? 960 : 1280;
-  // Also gracefully reuse a higher/lower cached resolution while targetW fetches!
   const url = getCanisterSpriteUrl(norm, lipSide, targetW);
   const img = requestImage(url);
   if (img) return img;
@@ -88,24 +108,60 @@ export function getCanisterPBRImage(
   return null;
 }
 
+export function getFastenerSpriteUrl(
+  type: string,
+  lightAngleDeg: number,
+  colorHex: string,
+  size: number,
+  variant: number
+): string {
+  const qAngle = ((Math.round((lightAngleDeg || 132) / 15) * 15) % 360 + 360) % 360;
+  const cleanHex = type === 'mapPin' ? colorHex.replace('#', '').toUpperCase() || 'E8C6C0' : 'DEF';
+  const normVar = ((Math.abs(Math.round(variant)) % 4) + 4) % 4;
+  return `/api/pbr/fastener?type=${encodeURIComponent(type)}&angle=${qAngle}&color=${encodeURIComponent(cleanHex)}&size=${size}&variant=${normVar}`;
+}
+
 export function getFastenerPBRImage(
   type: string,
   lightAngleDeg: number,
   colorHex: string,
-  pixelSize: number
+  pixelSize: number,
+  variant = 0
 ): HTMLImageElement | null {
   if (!PBR_FASTENER_TYPES.has(type)) return null;
-  const qAngle = ((Math.round((lightAngleDeg || 132) / 15) * 15) % 360 + 360) % 360;
-  const cleanHex = type === 'mapPin' ? colorHex.replace('#', '').toUpperCase() || 'E8C6C0' : 'DEF';
   const size = pixelSize <= 220 ? 256 : pixelSize <= 360 ? 384 : 512;
-  const url = `/api/pbr/fastener?type=${encodeURIComponent(type)}&angle=${qAngle}&color=${encodeURIComponent(cleanHex)}&size=${size}`;
+  const url = getFastenerSpriteUrl(type, lightAngleDeg, colorHex, size, variant);
   const img = requestImage(url);
   if (img) return img;
   for (const fallback of [512, 384, 256]) {
     if (fallback === size) continue;
-    const fu = `/api/pbr/fastener?type=${encodeURIComponent(type)}&angle=${qAngle}&color=${encodeURIComponent(cleanHex)}&size=${fallback}`;
-    const hit = imageCache.get(fu);
+    const hit = imageCache.get(getFastenerSpriteUrl(type, lightAngleDeg, colorHex, fallback, variant));
     if (hit instanceof HTMLImageElement) return hit;
   }
   return null;
+}
+
+/** Pre-fetches active 3D PBR sprites immediately when the user turns on 3D Beta mode. */
+export function prewarmPbrSprites(doc: CollageDocument): void {
+  if (doc.materialRenderMode !== 'pbr3d') return;
+  if (doc.styleId === 'film') {
+    const stock = normalizeFilmCartridge(doc.film.cartridge);
+    if (stock !== 'none') {
+      const lipSide: 'left' | 'right' = (doc.film.canisterPlacement ?? (doc.film.singleRoll ? 'end' : 'start')) === 'start' ? 'right' : 'left';
+      requestImage(getCanisterSpriteUrl(stock, lipSide, 960));
+    }
+  }
+  if (doc.styleId === 'photowall') {
+    const pool = doc.photowall.fastenerMix && doc.photowall.selectedFasteners.length > 0
+      ? doc.photowall.selectedFasteners
+      : [doc.photowall.fastener];
+    const angle = doc.photowall.lightAngle || 132;
+    const color = doc.photowall.fastenerColor || 'E8C6C0';
+    for (const f of pool) {
+      if (!PBR_FASTENER_TYPES.has(f)) continue;
+      for (let v = 0; v < 4; v++) {
+        requestImage(getFastenerSpriteUrl(f, angle, color, 256, v));
+      }
+    }
+  }
 }

@@ -612,11 +612,14 @@ export interface DecorativeLine {
   framePositions?: FilmFramePos[];
 }
 
+export type MaterialRenderMode = 'classic2d' | 'pbr3d';
+
 export interface CollageDocument {
   version: 3;
   name: string;
   folderPath: string;
   styleId: CollageStyleId;
+  materialRenderMode?: MaterialRenderMode;
   arrangement: ArrangementMode;
   reverseColor?:boolean;
   reservedOrder?:string[];
@@ -683,6 +686,8 @@ export interface ExportJobRequest {
   videoTransfer: 'pq' | 'hlg';
   motionSDR?:boolean;
   playbackEV?:number;
+  appleLiveCoverFormat?: 'heic' | 'jpeg';
+  liveCoverMaxEdge?: number | null;
   outputSubdir?: string;
   selectedSliceIndices?: number[];
 }

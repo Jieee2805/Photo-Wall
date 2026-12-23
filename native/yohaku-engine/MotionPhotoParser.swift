@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import ImageIO
 import CoreMedia
+import Photos
 import UniformTypeIdentifiers
 
 struct MotionPhotoInfo {
@@ -505,59 +506,58 @@ enum MotionPhotoParser {
         return seg
     }
 
-    // MARK: - Package Apple Live Photo Pair (.heic + .mov with shared ContentIdentifier + still-image-time)
+    // MARK: - Package Apple Live Photo Single File (.livp = uncompressed ZIP of .heic/.jpg + .mov)
 
     static func packageAppleLivePhoto(request: PackageAppleLiveRequest) async throws {
         let assetId = request.assetIdentifier ?? UUID().uuidString.uppercased()
-        let srcHeicURL = URL(fileURLWithPath: request.heicPath)
-        let dstHeicURL = URL(fileURLWithPath: request.outputHeicPath)
+        let srcStillURL = URL(fileURLWithPath: request.stillPath)
         let srcMovURL = URL(fileURLWithPath: request.movPath)
-        let dstMovURL = URL(fileURLWithPath: request.outputMovPath)
+        let dstLivpURL = URL(fileURLWithPath: request.outputLivpPath)
+        let fm = FileManager.default
 
-        try FileManager.default.createDirectory(at: dstHeicURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: dstMovURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let useJpeg = (request.stillFormat?.lowercased() == "jpeg" || request.stillFormat?.lowercased() == "jpg")
+        let stillUTType: UTType = useJpeg ? .jpeg : .heic
+        let stillExt = useJpeg ? "jpg" : "heic"
 
-        // 1. Rewrite HEIC adding Apple MakerNote tag "17" = assetId while preserving HDR GainMap!
-        guard let imageSource = CGImageSourceCreateWithURL(srcHeicURL as CFURL, nil) else {
-            throw NSError(domain: "Yohaku", code: 20, userInfo: [NSLocalizedDescriptionKey: "Cannot open HEIC source"])
+        let stageDir = fm.temporaryDirectory.appendingPathComponent("yohaku_livp_\(UUID().uuidString)")
+        try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stageDir) }
+
+        // Use a clean matching base stem inside the .livp archive (Apple Photos pairs by ContentIdentifier + stem)
+        let rawBase = dstLivpURL.deletingPathExtension().lastPathComponent
+        let cleanStem = rawBase.isEmpty ? "IMG_LIVE" : rawBase
+        let stagedStillURL = stageDir.appendingPathComponent("\(cleanStem).\(stillExt)")
+        let stagedMovURL = stageDir.appendingPathComponent("\(cleanStem).mov")
+
+        try fm.createDirectory(at: dstLivpURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        // 1. Rewrite HEIC or JPEG adding MakerApple["17"] = assetId while 100% preserving ISO 21496-1 Gain Map!
+        // Verified: CGImageDestinationAddImageFromSource preserves ISO Gain Map on BOTH HEIC and JPEG,
+        // whereas CGImageDestinationCopyImageSource fails with MakerApple dicts and falls back lossily!
+        guard let imageSource = CGImageSourceCreateWithURL(srcStillURL as CFURL, nil) else {
+            throw NSError(domain: "Yohaku", code: 20, userInfo: [NSLocalizedDescriptionKey: "Cannot open Live Photo cover source"])
         }
         guard let dest = CGImageDestinationCreateWithURL(
-            dstHeicURL as CFURL,
-            UTType.heic.identifier as CFString,
+            stagedStillURL as CFURL,
+            stillUTType.identifier as CFString,
             1,
             nil
         ) else {
-            throw NSError(domain: "Yohaku", code: 21, userInfo: [NSLocalizedDescriptionKey: "Cannot create HEIC destination"])
+            throw NSError(domain: "Yohaku", code: 21, userInfo: [NSLocalizedDescriptionKey: "Cannot create Live Photo cover destination"])
         }
         var props = (CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [String: Any]) ?? [:]
         var appleDict = (props[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any]) ?? [:]
         appleDict["17"] = assetId
         props[kCGImagePropertyMakerAppleDictionary as String] = appleDict
+        props[kCGImageDestinationPreserveGainMap as String] = true
+        props[kCGImageDestinationLossyCompressionQuality as String] = max(0.75, min(1.0, request.quality ?? 0.94))
 
-        var opts: [CFString: Any] = [
-            kCGImageDestinationPreserveGainMap: true,
-            kCGImagePropertyMakerAppleDictionary: appleDict
-        ]
-        if let exif = props[kCGImagePropertyExifDictionary as String] {
-            opts[kCGImagePropertyExifDictionary] = exif
-        }
-        var error: Unmanaged<CFError>?
-        let ok = CGImageDestinationCopyImageSource(dest, imageSource, opts as CFDictionary, &error)
-        if !ok {
-            // Fallback: re-add primary image + auxiliary gainmap explicitly
-            guard let cgImg = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
-                throw NSError(domain: "Yohaku", code: 22, userInfo: [NSLocalizedDescriptionKey: "HEIC copy failed"])
-            }
-            CGImageDestinationAddImage(dest, cgImg, props as CFDictionary)
-            if !CGImageDestinationFinalize(dest) {
-                throw NSError(domain: "Yohaku", code: 23, userInfo: [NSLocalizedDescriptionKey: "HEIC finalize failed"])
-            }
+        CGImageDestinationAddImageFromSource(dest, imageSource, 0, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            throw NSError(domain: "Yohaku", code: 23, userInfo: [NSLocalizedDescriptionKey: "Failed to finalize Live Photo cover with preserved HDR Gain Map"])
         }
 
-        // 2. Remux MOV adding QuickTime content.identifier + timed still-image-time metadata track!
-        if FileManager.default.fileExists(atPath: dstMovURL.path) {
-            try FileManager.default.removeItem(at: dstMovURL)
-        }
+        // 2. Remux MOV adding QuickTime content.identifier + creationDate + properly timed still-image-time track
         let asset = AVURLAsset(url: srcMovURL)
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw NSError(domain: "Yohaku", code: 24, userInfo: [NSLocalizedDescriptionKey: "No video track found for Apple Live Photo"])
@@ -569,15 +569,23 @@ enum MotionPhotoParser {
         readerOutput.alwaysCopiesSampleData = false
         reader.add(readerOutput)
 
-        let writer = try AVAssetWriter(outputURL: dstMovURL, fileType: .mov)
+        let writer = try AVAssetWriter(outputURL: stagedMovURL, fileType: .mov)
 
-        // Content identifier metadata
+        // Content identifier + creation date metadata
         let idItem = AVMutableMetadataItem()
         idItem.keySpace = .quickTimeMetadata
         idItem.key = AVMetadataKey.quickTimeMetadataKeyContentIdentifier as (NSCopying & NSObjectProtocol)
         idItem.value = assetId as (NSCopying & NSObjectProtocol)
         idItem.dataType = kCMMetadataBaseDataType_UTF8 as String
-        writer.metadata = [idItem]
+
+        let dateItem = AVMutableMetadataItem()
+        dateItem.keySpace = .quickTimeMetadata
+        dateItem.key = AVMetadataKey.quickTimeMetadataKeyCreationDate as (NSCopying & NSObjectProtocol)
+        let isoFmt = ISO8601DateFormatter()
+        dateItem.value = isoFmt.string(from: Date()) as (NSCopying & NSObjectProtocol)
+        dateItem.dataType = kCMMetadataBaseDataType_UTF8 as String
+
+        writer.metadata = [idItem, dateItem]
 
         let formatDescriptions = try await videoTrack.load(.formatDescriptions)
         let videoWriterInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: formatDescriptions.first)
@@ -585,7 +593,7 @@ enum MotionPhotoParser {
         videoWriterInput.transform = try await videoTrack.load(.preferredTransform)
         writer.add(videoWriterInput)
 
-        // Still image time metadata track (required by macOS/iOS Photos to recognize Live Photo)
+        // Timed still-image-time metadata track (required by macOS/iOS Photos for Live Photo recognition)
         let spec: [String: Any] = [
             kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier as String: "mdta/com.apple.quicktime.still-image-time",
             kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType as String: kCMMetadataBaseDataType_SInt8 as String,
@@ -602,33 +610,57 @@ enum MotionPhotoParser {
         let adaptor = AVAssetWriterInputMetadataAdaptor(assetWriterInput: metaInput)
         writer.add(metaInput)
 
-        reader.startReading()
-        writer.startWriting()
+        guard reader.startReading() else {
+            throw reader.error ?? NSError(domain: "Yohaku", code: 241, userInfo: [NSLocalizedDescriptionKey: "AVAssetReader failed to start"])
+        }
+        guard writer.startWriting() else {
+            throw writer.error ?? NSError(domain: "Yohaku", code: 242, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter failed to start"])
+        }
         writer.startSession(atSourceTime: .zero)
 
-        // Write still-image-time at 0.0s (first key frame matches cover HEIC)
+        let stillTime = CMTime(seconds: max(0.0, request.stillTimeSec ?? 0.0), preferredTimescale: 600)
         let stillItem = AVMutableMetadataItem()
         stillItem.keySpace = .quickTimeMetadata
         stillItem.key = "com.apple.quicktime.still-image-time" as (NSCopying & NSObjectProtocol)
         stillItem.value = NSNumber(value: Int8(0))
         stillItem.dataType = kCMMetadataBaseDataType_SInt8 as String
-        let stillRange = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 600))
-        let group = AVTimedMetadataGroup(items: [stillItem], timeRange: stillRange)
-        if metaInput.isReadyForMoreMediaData {
-            adaptor.append(group)
-        }
-        metaInput.markAsFinished()
+        let stillRange = CMTimeRange(start: stillTime, duration: CMTime(value: 20, timescale: 600))
+        let stillGroup = AVTimedMetadataGroup(items: [stillItem], timeRange: stillRange)
 
-        // Passthrough video samples
-        let queue = DispatchQueue(label: "yohaku.applelive.remux")
+        // Stream video samples and timed metadata concurrently on dedicated queues
+        let vidQueue = DispatchQueue(label: "yohaku.applelive.video")
+        let metaQueue = DispatchQueue(label: "yohaku.applelive.meta")
+
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            videoWriterInput.requestMediaDataWhenReady(on: queue) {
+            var metaDone = false
+            var vidDone = false
+            let lock = NSLock()
+            func finishOne(_ isMeta: Bool) {
+                lock.lock()
+                if isMeta { metaDone = true } else { vidDone = true }
+                let bothDone = metaDone && vidDone
+                lock.unlock()
+                if bothDone { cont.resume() }
+            }
+
+            metaInput.requestMediaDataWhenReady(on: metaQueue) {
+                var appended = false
+                if metaInput.isReadyForMoreMediaData {
+                    appended = adaptor.append(stillGroup)
+                }
+                if appended {
+                    metaInput.markAsFinished()
+                    finishOne(true)
+                }
+            }
+
+            videoWriterInput.requestMediaDataWhenReady(on: vidQueue) {
                 while videoWriterInput.isReadyForMoreMediaData {
                     if let sample = readerOutput.copyNextSampleBuffer() {
                         videoWriterInput.append(sample)
                     } else {
                         videoWriterInput.markAsFinished()
-                        cont.resume()
+                        finishOne(false)
                         return
                     }
                 }
@@ -636,8 +668,65 @@ enum MotionPhotoParser {
         }
         _ = duration
         await writer.finishWriting()
-        if writer.status == .failed {
-            throw writer.error ?? NSError(domain: "Yohaku", code: 25, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter failed"])
+        if writer.status != .completed {
+            throw writer.error ?? NSError(domain: "Yohaku", code: 25, userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter failed finalizing Live Photo MOV"])
+        }
+
+        // 3. Package into ONE single uncompressed store-mode .livp archive (no loose .mov clutter!)
+        if fm.fileExists(atPath: dstLivpURL.path) {
+            try fm.removeItem(at: dstLivpURL)
+        }
+        let zipProc = Process()
+        zipProc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zipProc.arguments = ["-0", "-j", "-q", dstLivpURL.path, stagedStillURL.path, stagedMovURL.path]
+        try zipProc.run()
+        zipProc.waitUntilExit()
+        guard zipProc.terminationStatus == 0, fm.fileExists(atPath: dstLivpURL.path) else {
+            throw NSError(domain: "Yohaku", code: 26, userInfo: [NSLocalizedDescriptionKey: "Failed to create .livp archive (zip exit \(zipProc.terminationStatus))"])
+        }
+    }
+
+    // MARK: - One-click import of a .livp package into macOS Photos app as a single HDR Live Photo
+
+    static func importLivePhotoToPhotos(livpPath: String) async throws {
+        let livpURL = URL(fileURLWithPath: livpPath)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: livpURL.path) else {
+            throw NSError(domain: "Yohaku", code: 30, userInfo: [NSLocalizedDescriptionKey: "未找到 .livp 文件"])
+        }
+
+        let unzipDir = fm.temporaryDirectory.appendingPathComponent("yohaku_import_\(UUID().uuidString)")
+        try fm.createDirectory(at: unzipDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: unzipDir) }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        proc.arguments = ["-q", "-o", livpURL.path, "-d", unzipDir.path]
+        try proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else {
+            throw NSError(domain: "Yohaku", code: 31, userInfo: [NSLocalizedDescriptionKey: "解压 .livp 失败"])
+        }
+
+        let contents = try fm.contentsOfDirectory(at: unzipDir, includingPropertiesForKeys: nil)
+        guard let stillURL = contents.first(where: { ["heic", "heif", "jpg", "jpeg"].contains($0.pathExtension.lowercased()) }),
+              let movURL = contents.first(where: { $0.pathExtension.lowercased() == "mov" }) else {
+            throw NSError(domain: "Yohaku", code: 32, userInfo: [NSLocalizedDescriptionKey: ".livp 中缺少静图或实况视频"])
+        }
+
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            throw NSError(domain: "Yohaku", code: 33, userInfo: [NSLocalizedDescriptionKey: "未授予访问「照片」权限，请在 系统设置 → 隐私与安全性 → 照片 中允许后重试"])
+        }
+
+        try await PHPhotoLibrary.shared().performChanges {
+            let req = PHAssetCreationRequest.forAsset()
+            let photoOpts = PHAssetResourceCreationOptions()
+            photoOpts.shouldMoveFile = false
+            req.addResource(with: .photo, fileURL: stillURL, options: photoOpts)
+            let vidOpts = PHAssetResourceCreationOptions()
+            vidOpts.shouldMoveFile = false
+            req.addResource(with: .pairedVideo, fileURL: movURL, options: vidOpts)
         }
     }
 }
