@@ -1,6 +1,7 @@
 import Core
 import Foundation
 import Photos
+import UniformTypeIdentifiers
 import zlib
 
 extension LiveArchive {
@@ -36,29 +37,63 @@ extension LiveArchive {
     guard let image = result[still], let movie = result["YOHAKU.mov"] else { throw invalid }
     return (still, image, movie)
   }
+  /// Keep both file URLs alive until PhotoKit finishes its asynchronous transaction.
+  package static func withPhotoFiles(
+    _ url: URL, perform: @Sendable (URL, URL) async throws -> Void
+  ) async throws {
+    let fm = FileManager.default
+    if url.pathExtension.lowercased() != "livp" {
+      let movie = url.deletingPathExtension().appendingPathExtension("mov")
+      guard fm.isReadableFile(atPath: url.path), fm.isReadableFile(atPath: movie.path) else {
+        throw StudioError("缺少实况封面或同名 MOV，请检查导出文件夹。")
+      }
+      try await perform(url, movie)
+      return
+    }
+
+    let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: directory) }
+    let base = directory.appendingPathComponent(url.deletingPathExtension().lastPathComponent)
+    let still = try unpack(url, to: base)
+    try Task.checkCancellation()
+    try await perform(still, base.appendingPathExtension("mov"))
+  }
+
+  private static func unpack(_ url: URL, to base: URL) throws -> URL {
+    let (name, image, movie) = try components(url)
+    let still = base.appendingPathExtension(name == "YOHAKU.heic" ? "heic" : "jpg")
+    try image.write(to: still)
+    try movie.write(to: base.appendingPathExtension("mov"))
+    return still
+  }
+
   package static func addToPhotos(_ url: URL) async throws {
     let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
     guard status == .authorized || status == .limited else {
       throw StudioError("没有添加照片的权限，导出文件已保留")
     }
-    if url.pathExtension != "livp" {
-      let movieURL = url.deletingPathExtension().appendingPathExtension("mov")
-      try await PHPhotoLibrary.shared().performChanges {
-        let request = PHAssetCreationRequest.forAsset()
-        request.addResource(with: .photo, fileURL: url, options: nil)
-        request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
-      }
-      return
+    guard PHAssetCreationRequest.supportsAssetResourceTypes([
+      NSNumber(value: PHAssetResourceType.photo.rawValue),
+      NSNumber(value: PHAssetResourceType.pairedVideo.rawValue)
+    ]) else {
+      throw StudioError("系统不支持添加实况照片，导出文件已保留。")
     }
-    let (name, image, movie) = try components(url)
-    try await PHPhotoLibrary.shared().performChanges {
-      let request = PHAssetCreationRequest.forAsset()
-      let stillOptions = PHAssetResourceCreationOptions()
-      stillOptions.originalFilename = name
-      let videoOptions = PHAssetResourceCreationOptions()
-      videoOptions.originalFilename = "YOHAKU.mov"
-      request.addResource(with: .photo, data: image, options: stillOptions)
-      request.addResource(with: .pairedVideo, data: movie, options: videoOptions)
+    do {
+      try await withPhotoFiles(url) { still, movie in
+        try await PHPhotoLibrary.shared().performChanges {
+          let request = PHAssetCreationRequest.forAsset()
+          let cover = PHAssetResourceCreationOptions()
+          cover.contentType = still.pathExtension.lowercased() == "heic" ? .heic : .jpeg
+          let video = PHAssetResourceCreationOptions()
+          video.contentType = .quickTimeMovie
+          request.addResource(with: .photo, fileURL: still, options: cover)
+          request.addResource(with: .pairedVideo, fileURL: movie, options: video)
+        }
+      }
+    } catch let error as NSError where error.domain == PHPhotosErrorDomain
+      && error.code == PHPhotosError.Code.changeNotSupported.rawValue {
+      throw StudioError("系统照片拒绝添加这组实况资源（3300）。文件已保留。可将同名静图和 MOV 一起导入“照片”。")
     }
   }
 }

@@ -371,24 +371,45 @@ struct StudioToolbar: ToolbarContent {
   }
 }
 
+/// The tool bar always uses the canvas centre. Only progress moves up when space runs out.
+private struct CanvasFooterLayout: Layout {
+  let showsTools: Bool
+
+  private func lift(_ views: Subviews, width: CGFloat) -> CGFloat {
+    guard views.count == 2 else { return 0 }
+    let tools = views[0].sizeThatFits(.unspecified)
+    let progress = views[1].sizeThatFits(.unspecified)
+    return (width - tools.width) / 2 < progress.width + 12 ? tools.height + 8 : 0
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let width = proposal.width ?? sizes.map(\.width).max() ?? 0
+    let height = max(sizes.first?.height ?? 0, (sizes.last?.height ?? 0) + lift(subviews, width: width))
+    return CGSize(width: width, height: height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    if showsTools {
+      subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.maxY),
+        anchor: .bottom, proposal: .unspecified)
+    }
+    if subviews.count > (showsTools ? 1 : 0) {
+      subviews.last?.place(at: CGPoint(x: bounds.minX, y: bounds.maxY - lift(subviews, width: bounds.width)),
+        anchor: .bottomLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+  }
+}
+
 struct CanvasFooter: View {
   @Environment(\.colorScheme) private var scheme
   let s: Session
   var body: some View {
     let showTools = !s.clean && !s.library.assets.isEmpty
-    if s.busy {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 12) {
-          progress.fixedSize()
-          Spacer(minLength: 0)
-          if showTools { ViewBar(s: s).fixedSize() }
-        }
-        VStack(alignment: .leading, spacing: 8) {
-          progress
-          if showTools { ViewBar(s: s) }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-      }
-    } else if showTools { ViewBar(s: s) }
+    CanvasFooterLayout(showsTools: showTools) {
+      if showTools { ViewBar(s: s).fixedSize() }
+      if s.busy { progress }
+    }
   }
   private var progress: some View {
     HStack(spacing: 8) {

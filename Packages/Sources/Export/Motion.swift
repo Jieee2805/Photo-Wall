@@ -17,10 +17,10 @@ extension Writer {
     let live = format == .live
     let paired = live || format == .motion
     let hdr = options.isHDRVideo(format)
-    let size = options.videoSize(tile, paired: paired)
+    let size = options.videoSize(tile, format: format)
     let w = Int(size.width)
     let h = Int(size.height)
-    let scale = min(1, CGFloat(paired ? 3840 : options.videoEdge) / max(tile.width, tile.height))
+    let scale = options.videoScale(tile, format: format)
     let identifier = UUID().uuidString
     let movie = dir.appendingPathComponent(live ? "YOHAKU.mov" : "YOHAKU.mp4")
     let writer = try AVAssetWriter(outputURL: movie, fileType: live ? .mov : .mp4)

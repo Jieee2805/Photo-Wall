@@ -115,11 +115,12 @@ struct VideoOptions: View {
         label: "编排", selection: s.binding(\.liveMode),
         items: [(0, "同步"), (1, "浪涌"), (2, "星光")])
       if opts.paired {
-        Text(
-          "封面与画布或切片同尺寸，播放视频 "
-            + DeliveryText.dimensions(tiles.map { opts.videoSize($0, paired: true) })
-        )
-        .font(.caption).foregroundStyle(.secondary)
+        Text("封面与画布或切片同尺寸").font(.caption).foregroundStyle(.secondary)
+        ForEach([Format.motion, .live].filter { opts.formats.contains($0) }, id: \.self) { format in
+          Text((format == .motion ? "安卓视频 " : "Apple 视频 ")
+            + DeliveryText.dimensions(tiles.map { opts.videoSize($0, format: format) }))
+            .font(.caption).foregroundStyle(.secondary)
+        }
       }
       if opts.formats.contains(.motion) {
         Divider()

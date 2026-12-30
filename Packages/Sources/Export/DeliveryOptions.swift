@@ -52,8 +52,16 @@ extension Options {
     if !isHDRVideo(f) { return "H.264  SDR Rec.709" }
     return (f == .live || hlg) ? "HEVC 10 位  HLG" : "HEVC 10 位  PQ"
   }
-  package func videoSize(_ tile: CGRect, paired: Bool = false) -> CGSize {
-    let k = min(1, CGFloat(paired ? 3840 : videoEdge) / max(1, tile.width, tile.height))
+  func videoScale(_ tile: CGRect, format: Format) -> CGFloat {
+    let edge: Int
+    switch format {
+    case .motion, .live: edge = 3840
+    default: edge = videoEdge
+    }
+    return min(1, CGFloat(edge) / max(1, tile.width, tile.height))
+  }
+  package func videoSize(_ tile: CGRect, format: Format = .movie) -> CGSize {
+    let k = videoScale(tile, format: format)
     func even(_ x: CGFloat) -> Int { max(2, Int(x * k) / 2 * 2) }
     return CGSize(width: even(tile.width), height: even(tile.height))
   }
@@ -102,7 +110,7 @@ package struct DeliveryEstimate {
     case .gain: return mp * gain
     case .png: return mp * 1.45
     case .live, .motion, .movie, .hdrMovie:
-      let video = settings.videoSize(tile, paired: format == .motion || format == .live)
+      let video = settings.videoSize(tile, format: format)
       let rate = Double(settings.bitRate(format, video))
       let cover = format == .live && !settings.coverJPEG ? heic : gain
       return rate * seconds / 8e6 + ((format == .live || format == .motion) ? mp * cover : 0)
