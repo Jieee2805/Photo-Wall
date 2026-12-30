@@ -1,0 +1,83 @@
+// Extended linear Display P3, with diffuse white at 1. All functions operate
+// on the photo sample before its matte, frame and canvas are composited.
+inline float luminanceP3(float3 rgb) {
+  return dot(rgb, float3(.22897456, .69173852, .07928692));
+}
+inline float peakChannel(float3 rgb) {
+  return max(max(rgb.r, rgb.g), rgb.b);
+}
+
+// Constrain tone matching to the available gamut along a constant-Y line.
+// Colour corrections cannot change diffuse luminance or inject EDR energy.
+inline float3 matchTone(float3 base, float3 shift) {
+  float y = luminanceP3(base);
+  float3 adjusted = base * float3(1. + shift.x, 1. + shift.y, 1. - shift.x);
+  adjusted *= y / max(1.e-7, luminanceP3(adjusted));
+  float3 delta = (adjusted - y) * (1. + shift.z);
+  float k = min((1. - y) / max(1.e-6, peakChannel(delta)),
+                y / max(1.e-6, peakChannel(-delta)));
+  return saturate(y + saturate(k) * delta);
+}
+
+inline float3 developPrint(float3 base, device const Quad &c, float grain) {
+  float y = luminanceP3(base);
+  float3 layers = base * c.negative.rgb;
+  float coupling = c.negative.w;
+  if (coupling <= -1.) {
+    layers = float3(y);
+  } else {
+    // Reduce inter-layer inhibition for already saturated subjects.
+    float chroma = peakChannel(base) + peakChannel(-base);
+    layers += (layers - luminanceP3(layers)) * coupling * (1. - .6 * chroma);
+  }
+  float4 paper = c.printCurve;
+  float3 logExposure = log2(max(layers, 1.e-6) / .18);
+  float3 density = 2. / (1. + exp2(-paper.x * logExposure)) - 1.;
+  float3 reflectance = paper.w / (1. + exp2(2.55 - paper.y * density));
+  // Compress the last fifth of the paper response with a continuous slope.
+  // Bright stocks retain separation between pale colours and paper white.
+  float3 excess = max(reflectance - .8, 0.);
+  reflectance = min(reflectance,.8) + excess / (1. + 5. * excess);
+  float3 printRGB = mix(float3(paper.z), float3(1.), reflectance);
+  float3 split = mix(float3(-1.,.25,1.) * c.dye.x,
+                     float3(1.,.1,-1.) * c.dye.y, smoothstep(.02,.7,y));
+  float lightness = saturate(luminanceP3(printRGB));
+  printRGB += split * lightness * (1. - lightness);
+  // Photo-local noise stays fixed through tile boundaries and viewport changes.
+  printRGB += (grain - .5) * c.dye.z * sqrt(lightness * (1. - lightness));
+  return mix(base, saturate(printRGB), c.dye.w);
+}
+
+inline float3 gradePhoto(float3 inputRGB, device const Quad &c, float grain) {
+  float3 rgb = max(inputRGB, 0.);
+  if (c.balance.w != 0.) {
+    // SDR-only exposure with a continuous shoulder. Keep black and white fixed.
+    float peak = saturate(peakChannel(rgb));
+    float gain = exp2(c.balance.w);
+    rgb *= gain / (1. + (gain - 1.) * peak);
+  }
+  rgb *= exp2(c.grade.x);
+  // Split native EDR from the print domain. Restore it with a single scalar
+  // for all channels, even if only one source channel crossed white.
+  float peak = max(1., peakChannel(rgb));
+  float3 base = rgb / peak;
+  if (any(c.balance.xyz != 0.)) base = matchTone(base, c.balance.xyz);
+  if (c.dye.w > 0.) base = developPrint(base, c, grain);
+  // Manual finishing is last. Desaturation must also remove the simulated
+  // stock tint and white-balance corrections, including in the HDR layer.
+  float y = luminanceP3(base);
+  base = mix(float3(y), base, c.grade.z);
+  base = (base - .18) * c.grade.y + .18;
+  base *= float3(1. + c.grade.w*.31, 1. + c.tone.z*.18, 1. - c.grade.w*.31);
+  base += c.tone.x*.16*saturate(1.-y*3.) + c.tone.y*.44*saturate(y);
+  base = saturate( mix(base, float3(.37), saturate(c.tone.w*.4)) + (grain-.5)*c.finish.z*.084);
+
+  // Open shadows gradually, retaining black and leaving bright tones unchanged.
+  float liftY = luminanceP3(base);
+  base *= 1. + c.dynamicRange.w * 1.45 * (1. - smoothstep(.04,.42,liftY));
+  if (c.dynamicRange.z <= 0.) return base;
+  float extra = c.dynamicRange.x > 0.
+    ? (peak - 1.) * c.dynamicRange.x
+    : c.dynamicRange.y * smoothstep(.45, 1., luminanceP3(base));
+  return base * (1. + min(extra, 9.) * saturate(c.dynamicRange.z));
+}

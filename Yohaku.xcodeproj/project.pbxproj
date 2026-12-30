@@ -1,0 +1,371 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		24921F5693E897479EBEAA7B /* Yohaku.icns in Resources */ = {isa = PBXBuildFile; fileRef = B40EBE4A1C40342181B17543 /* Yohaku.icns */; };
+		5DDD3F6DD8467869C8BC6A82 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6930C527B20DC0B50A7CD5FA /* PrivacyInfo.xcprivacy */; };
+		5F8BC8D47404A01E7CC3BEB2 /* Yohaku.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB70A2C62567A2C4C321742 /* Yohaku.swift */; };
+		890E5D7F2BC4A52EA3002367 /* EditorUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0BE3C7738ADE8A6F064A5B18 /* EditorUI */; };
+		8D2BDEA45953C7619956C5F3 /* Atlas in Resources */ = {isa = PBXBuildFile; fileRef = 8411B9E1B860B63F2DB6BD04 /* Atlas */; };
+		E5004D784DD5918B9A8FA6AF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0044D2BF22B17BFE09547430 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0044D2BF22B17BFE09547430 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5441DDD918DBAE670892F8A0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		6930C527B20DC0B50A7CD5FA /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		6EC377CF5889528CAEFECD05 /* Packages */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Packages; path = Packages; sourceTree = SOURCE_ROOT; };
+		8411B9E1B860B63F2DB6BD04 /* Atlas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Atlas; path = Resources/Atlas; sourceTree = SOURCE_ROOT; };
+		9FB70A2C62567A2C4C321742 /* Yohaku.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Yohaku.swift; sourceTree = "<group>"; };
+		B40EBE4A1C40342181B17543 /* Yohaku.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Yohaku.icns; sourceTree = "<group>"; };
+		D18430BDFFF5AF613F995E01 /* Yohaku.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Yohaku.entitlements; sourceTree = "<group>"; };
+		DD416050E4933E023439B6A4 /* 余白.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "余白.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		12B54D12AA51D11B870C4CBB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				890E5D7F2BC4A52EA3002367 /* EditorUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		16832DB3963ADF6F270A7C0B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DD416050E4933E023439B6A4 /* 余白.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1F683D059D139275D5F2D57D /* macOS */ = {
+			isa = PBXGroup;
+			children = (
+				0044D2BF22B17BFE09547430 /* Assets.xcassets */,
+				5441DDD918DBAE670892F8A0 /* Info.plist */,
+				6930C527B20DC0B50A7CD5FA /* PrivacyInfo.xcprivacy */,
+				D18430BDFFF5AF613F995E01 /* Yohaku.entitlements */,
+				B40EBE4A1C40342181B17543 /* Yohaku.icns */,
+				9FB70A2C62567A2C4C321742 /* Yohaku.swift */,
+			);
+			name = macOS;
+			path = Apps/macOS;
+			sourceTree = "<group>";
+		};
+		7D0086BA73CC77D08F2DF2D1 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				6EC377CF5889528CAEFECD05 /* Packages */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		CD3EA64C2AD6ACED8A13593B = {
+			isa = PBXGroup;
+			children = (
+				8411B9E1B860B63F2DB6BD04 /* Atlas */,
+				1F683D059D139275D5F2D57D /* macOS */,
+				7D0086BA73CC77D08F2DF2D1 /* Packages */,
+				16832DB3963ADF6F270A7C0B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7A6E7ADDCFC11D0286209E9B /* Yohaku */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 776D8483E401D029DC52546D /* Build configuration list for PBXNativeTarget "Yohaku" */;
+			buildPhases = (
+				4B192AC6E7B44F6BB68F1250 /* Sources */,
+				ED68B1CD12DA767AB14C81FC /* Resources */,
+				12B54D12AA51D11B870C4CBB /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Yohaku;
+			packageProductDependencies = (
+				0BE3C7738ADE8A6F064A5B18 /* EditorUI */,
+			);
+			productName = Yohaku;
+			productReference = DD416050E4933E023439B6A4 /* 余白.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A2D98540ABE35DBADE2B2A85 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 8F79A16D499CED083840D6BA /* Build configuration list for PBXProject "Yohaku" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = CD3EA64C2AD6ACED8A13593B;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C4270D1A585AA7293E9E6822 /* XCLocalSwiftPackageReference "Packages" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 16832DB3963ADF6F270A7C0B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7A6E7ADDCFC11D0286209E9B /* Yohaku */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		ED68B1CD12DA767AB14C81FC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E5004D784DD5918B9A8FA6AF /* Assets.xcassets in Resources */,
+				8D2BDEA45953C7619956C5F3 /* Atlas in Resources */,
+				5DDD3F6DD8467869C8BC6A82 /* PrivacyInfo.xcprivacy in Resources */,
+				24921F5693E897479EBEAA7B /* Yohaku.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4B192AC6E7B44F6BB68F1250 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F8BC8D47404A01E7CC3BEB2 /* Yohaku.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		04AEBBFD15EAD8C428DFA526 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		4DE20821F2F287A606B33982 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Apps/macOS/Yohaku.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				INFOPLIST_FILE = Apps/macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.yohaku.workspace;
+				PRODUCT_MODULE_NAME = Yohaku;
+				PRODUCT_NAME = "余白";
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		D5CA110A0C4B30EF95A6831F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Apps/macOS/Yohaku.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				INFOPLIST_FILE = Apps/macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.yohaku.workspace;
+				PRODUCT_MODULE_NAME = Yohaku;
+				PRODUCT_NAME = "余白";
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		DDBA595DE768EF1CAE14254E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		776D8483E401D029DC52546D /* Build configuration list for PBXNativeTarget "Yohaku" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4DE20821F2F287A606B33982 /* Debug */,
+				D5CA110A0C4B30EF95A6831F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8F79A16D499CED083840D6BA /* Build configuration list for PBXProject "Yohaku" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DDBA595DE768EF1CAE14254E /* Debug */,
+				04AEBBFD15EAD8C428DFA526 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		C4270D1A585AA7293E9E6822 /* XCLocalSwiftPackageReference "Packages" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0BE3C7738ADE8A6F064A5B18 /* EditorUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EditorUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A2D98540ABE35DBADE2B2A85 /* Project object */;
+}

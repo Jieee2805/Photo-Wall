@@ -1,0 +1,296 @@
+#include <metal_stdlib>
+using namespace metal;
+struct Quad {
+ float4 center; // NDC center, full axes in NDC
+ float4 axes; // off-axis terms, image aspect, rectangle aspect
+ float4 style; // frame, pin, physical material, light
+ float4 crop;
+ float4 grade;
+ float4 tone;
+ float4 finish;
+ float4 optics;
+ float4 accent;
+ float4 paper;
+ float4 effects;
+ float4 stock;
+ float4 stroke;
+ float4 aperture; // normalized local opening or sprite crop
+ float4 negative, printCurve, dye, balance;
+ float4 dynamicRange; // native gain, SDR expansion, output EDR mix, reserved
+ texture2d<float> image;
+ ulong pad;
+};
+#include "Grading.msl"
+struct Out{float4 position [[position]];float2 uv;uint i [[flat]];};
+vertex Out place(uint v [[vertex_id]],uint idx [[instance_id]],device const Quad *items [[buffer(0)]]){
+ float2 q=float2(v&1,v>>1)-.5;
+ device const Quad& c=items[idx];
+ q*=c.finish.w;
+ float2 pos=c.center.xy+q*c.center.zw+q.yx*c.axes.xy;
+ return {float4(pos,0,1),q+.5,idx};
+}
+float noise(float2 p){return fract(52.982*(fract(dot(p,float2(.06711056,.00583715)))));}
+float rounded(float2 p,float2 r,float k){float2 d=abs(p)-r+k;return length(max(d,0.0))+min(max(d.x,d.y),0.0)-k;}
+float3 tint(float3 col,float3 n,float angle,float metal,float gloss){
+ float3 l=normalize(float3(cos(angle),sin(angle),.82));
+ float3 h=normalize(l+float3(0,0,1));
+ float nl=saturate(dot(n,l)),nh=saturate(dot(n,h));
+ float a=gloss*gloss;
+ float D=a/(3.14159*pow(max(.0001,nh*nh*(a-1)+1),2.0));
+ float3 F=mix(float3(.04),col,metal)+(1-mix(float3(.04),col,metal))*pow(1-saturate(h.z),5.0);
+ return col*(.31+.76*nl)+min(float3(1.6),F*D*.44*nl)+col*pow(1-saturate(n.z),3.0)*.6;
+}
+float pulp(float2 p) {
+ float2 a=floor(p), t=smoothstep(0.,1.,fract(p));
+ return mix(mix(noise(a),noise(a+float2(1,0)),t.x),
+            mix(noise(a+float2(0,1)),noise(a+1.),t.x),t.y)-.5;
+}
+float3 srgbToLin(float3 c) { return pow(max(c, 0.), float3(2.2)); }
+float3 srgbEOTF(float3 c) {
+  float3 x = max(c, float3(0.0));
+  return select(pow((x + 0.055) / 1.055, float3(2.4)), x / 12.92, x <= 0.04045);
+}
+float3 linearSRGBToLinearP3(float3 c) {
+  return float3(
+    0.8224621 * c.r + 0.1775380 * c.g,
+    0.0331941 * c.r + 0.9668058 * c.g,
+    0.0170827 * c.r + 0.0723974 * c.g + 0.9105199 * c.b);
+}
+float4 samplePlate(texture2d<float> img, sampler smp, float2 uv, bool isSRGB) {
+  float4 t = img.sample(smp, uv);
+  if (!isSRGB) return t;
+  float a = t.a;
+  if (a <= 1e-6) return float4(0.0);
+  float3 s = clamp(t.rgb / a, 0.0, 1.0);
+  float3 lin = linearSRGBToLinearP3(srgbEOTF(s));
+  return float4(lin * a, a);
+}
+float4 sanitizeOutput(float4 v) {
+  // A finite float can still overflow when stored in the 16-bit attachment.
+  float4 clean = select(v, float4(0.0), !isfinite(v));
+  return float4(clamp(clean.rgb, -65504.0, 65504.0), saturate(clean.a));
+}
+// 1:1 Demo braided 2-ply natural flax-hemp twine (`drawBraidedTwine`) & sleek minimal linen thread
+float4 twine(float2 uv,float aspect,bool flat){
+  float2 pos=float2(uv.x*aspect*1.36, uv.y*1.36-.18-4.*uv.x*(1.-uv.x));
+  float x=pos.x/.032,y=pos.y/.032;
+  float pixel=max(.0001,fwidth(y));
+  float visible=1.-smoothstep(.16,1.,pixel);
+  if(flat) {
+    float radius=.54;
+    float coverage=saturate(.5+(radius-abs(y))/pixel);
+    float shadow=.18*exp(-.55*(y-.85)*(y-.85));
+    float3 threadCol=srgbToLin(float3(0.835,0.765,0.667));
+    float hi=smoothstep(.2,-.35,y)*.16;
+    float3 col=threadCol*(1.+hi);
+    float3 shCol=srgbToLin(float3(0.18,0.14,0.10));
+    return float4(col*coverage+shCol*shadow*(1.-coverage),coverage+shadow*(1.-coverage));
+  }
+  float phase=x*2.85+y*1.58;
+  float braid=.5+.5*cos(phase);
+  float radius=.86+.105*braid+.040*pulp(float2(x*3.6,1.));
+  float coverage=saturate(.5+(radius-abs(y))/pixel);
+  float shadow=.28*exp(-.52*(y-.92)*(y-.92));
+  float vNorm=saturate((y+radius)/(2.*radius));
+  float3 hiCol=srgbToLin(float3(0.973,0.894,0.737));
+  float3 midCol=srgbToLin(float3(0.847,0.729,0.557));
+  float3 loCol=srgbToLin(float3(0.560,0.435,0.298));
+  float3 base=vNorm<.48 ? mix(hiCol,midCol,vNorm/.48) : mix(midCol,loCol,(vNorm-.48)/.52);
+  float valley=pow(1.-braid,3.2);
+  float fibers=.12*pulp(float2(x*2.2,y*18.))+.08*sin(phase*7.5);
+  float3 col=base*(1.+visible*(fibers-.34*valley+.18*braid));
+  col+=srgbToLin(float3(1.,.98,.91))*smoothstep(.35,.0,abs(y+.34*radius))*.14*visible*braid;
+  float fuzz=smoothstep(.31,.48,pulp(float2(x*2.1,y*5.2+x*.7)))*saturate(1.75-abs(y))*visible;
+  float3 fuzzCol=srgbToLin(float3(0.933,0.839,0.682));
+  float a=max(coverage,fuzz*.42);
+  float3 finalRgb=mix(fuzzCol,col,coverage/max(1e-4,a));
+  float3 shCol=srgbToLin(float3(0.16,0.11,0.06));
+  return float4(finalRgb*a+shCol*shadow*(1.-a),a+shadow*(1.-a));
+}
+fragment float4 expose(Out in [[stage_in]],device const Quad *items [[buffer(0)]]){
+ device const Quad &c=items[in.i];
+ constexpr sampler smp(filter::linear,address::clamp_to_edge);
+ float2 uv=in.uv,p=uv-.5;
+ int f=int(c.style.x),pin=int(c.style.y);
+ float angle=c.style.w;
+ float2 sun=float2(cos(angle),sin(angle));
+ float grain=noise(floor(uv*float2(c.paper.z,c.paper.w)));
+ if(f==-6) return sanitizeOutput(twine(uv,c.axes.w,c.stock.z>.5));
+ if(f==-5) {
+   // Optical Gaussian shadow mask pass (multiplies cool penumbra over wall & photos)
+   float4 t = c.image.sample(smp, uv);
+   float dust = (grain - .5) * .09 * c.grade.y * c.grade.x;
+   float a = saturate(t.a * .95 + max(0., -dust));
+   float3 col = max(float3(0.), t.rgb * .38 + max(0., dust) * float3(.95, .89, .78));
+   float outA = saturate(a + max(0., dust));
+   return sanitizeOutput(float4(col, outA));
+ }
+ if(f==-8) {
+   // Optical Gaussian sunlight mask pass (perceptual Screen blend without pipeline switch)
+   float4 t = c.image.sample(smp, uv);
+   float3 glow = max(float3(0.), t.rgb);
+   if(c.grade.y > 0. && dot(glow, float3(1.)) > .004) {
+     glow = max(float3(0.), glow * (1. + (grain - .5) * .28 * c.grade.y));
+   }
+   float luma = dot(glow, float3(.213, .715, .072));
+   return sanitizeOutput(float4(glow, saturate(luma * .82)));
+ }
+ if(f==-4) {
+   bool isSRGB=c.stock.w>.5;
+   float2 st=c.aperture.xy+uv*c.aperture.zw;
+   float2 dx=dfdx(st)*.25,dy=dfdy(st)*.25;
+   float4 t=(samplePlate(c.image,smp,st-dx-dy,isSRGB)+samplePlate(c.image,smp,st+dx+dy,isSRGB)
+       +samplePlate(c.image,smp,st+dx-dy,isSRGB)+samplePlate(c.image,smp,st-dx+dy,isSRGB))*.25;
+   return sanitizeOutput(float4(t.rgb*c.accent.rgb,t.a));
+ }
+ if(f==-1){float4 t=samplePlate(c.image,smp,uv,c.stock.w>.5);return sanitizeOutput(t*c.accent.w);}
+ if(f==-3){
+ float3 color=c.accent.rgb*(1+(grain-.5)*c.grade.x*.22);
+ if(c.aperture.w>.5) {
+   constexpr sampler weave(mip_filter::linear,filter::linear,address::repeat);
+   float2 tile=uv*c.aperture.xy;
+   color=c.image.sample(weave,tile,bias(-0.85)).rgb;
+   if(c.aperture.z>.005) {
+     float2 aspect=float2(c.axes.w,1.);
+     float d=length((uv-float2(.5,.47))*aspect)/max(.001,length(aspect)*.62);
+     float t=saturate((d-.22)/.78);
+     float glow=(1.-smoothstep(0.,.48,t))*c.aperture.z*.08;
+     float dark=smoothstep(.42,1.,t)*c.aperture.z*.34;
+     float luma=dot(color,float3(.213,.715,.072));
+     color=mix(color,float3(1.,.96,.89),glow*saturate(luma*8.));
+     color=mix(color,float3(.018,.012,.008),dark);
+   }
+ } else if(c.tone.w==5)color*=1.+.024*sin(uv.x*820.)+.026*cos(uv.y*920.);
+ if(c.aperture.x==0 && c.tone.w==2)color*=.90+.19*noise(floor(uv*360.));
+ if(c.stock.y>.5)color+=.28*max(0.,1.-length(p)*1.7);
+ if(c.grade.y>0){
+   float r=c.axes.w/c.axes.z;
+   color=mix(color,c.image.sample(smp,p*float2(min(1.,r),min(1.,1./r))+.5).rgb,c.grade.y);
+ }
+ return sanitizeOutput(float4(color,1));
+ }
+ float2 ratio=float2(c.axes.w,1);
+ float2 local=p*ratio;
+ float anchor=c.stock.x==1?.16:c.stock.x==2?.84:c.stock.x==3?(uv.x<.5?.16:.84):.5;
+ float2 hook=(uv-float2(anchor,.012))*ratio;
+ if(pin==13)hook=(abs(p)-float2(.455,.455))*ratio;
+ float2 scale=pin==1||pin==2||pin==3?float2(.132,.036):pin==4?float2(.027,.075):pin==11?float2(.027,.098):pin==12?float2(.057,.048):float2(.038);
+ float2 z=hook/scale;
+ bool disk=pin>=5 && pin<=10;
+ float distance=disk?length(z)-1:rounded(z,float2(1),pin==4?.8:.15);
+ if(pin==4){
+ float inner=rounded(z-float2(-.13,.15),float2(.51,.52),.42);
+ distance=min(abs(distance+.13)-.135,abs(inner)-.11);
+ if(z.x>0. && z.y>.17)distance=abs(rounded(z,float2(1),.8)+.13)-.135;
+ }
+ if(pin==9)distance=length(z)*1.62-1;
+ if(pin==7 || pin==10)distance=min(length((z-float2(-.27,-.46))*.96)-1,rounded(z-float2(0,.5),float2(.18,.81),.14));
+ if(pin==1 || pin==2 || pin==3)distance+=.045*noise(floor(z.yx*24));
+ if(pin==12 && z.y<-.65)distance=abs(rounded(z-float2(0,-1.09),float2(.49,.75),.44))-.086;
+ if(pin==13)distance=max(distance,-z.x-z.y);
+ if(pin==3)distance+=step(.68,z.x)*step(.05,z.y)*.55;
+ if(pin>0 && distance<0){
+ float3 base=pin==6?float3(.65,.33,.072):pin==8||pin==10||pin==11?float3(.49,.24,.09):pin==9||pin==4?float3(.45,.49,.51):pin==12?float3(.045):c.accent.rgb;
+ float3 n=normalize(float3(z,sqrt(max(0.,1.-dot(z,z)))));
+ if(pin==7||pin==10){
+ float2 cap=(z+float2(.27,.46))*.96;
+ if(dot(cap,cap)<1)n=float3(cap,sqrt(1.-dot(cap,cap)));
+ else{n=normalize(float3(z.x*5.,0,1));base=.54;}
+ }
+ if(pin==9)n=normalize(float3(z*1.62,sqrt(max(0.,1.-dot(z,z)*2.6244))));
+ if(!disk)n=normalize(float3(z.x*.5,z.y*.08,1));
+ if(pin==3 && z.x>.63)base*=.62;
+ if(pin==11 && abs(z.y)<.13)base=.42;
+ if(pin==11)base*=.85+.14*sin(29*z.x+z.y);
+ if(pin==8)base*=.65+.55*grain;
+ if(pin==12&&abs(z.y+.77)<.13)base=.59;
+ if(c.stock.z>.5)base=c.accent.rgb;
+ else if(c.style.z>.5)base=tint(base,n,angle,(pin==6||pin==9||pin==12)?.94:.12,pin==8?.75:.24);
+ float alpha=pin==2?.55:1;
+ return sanitizeOutput(float4(base*alpha,alpha));
+ }
+ float radius=min(c.finish.x,.49*min(ratio.x,1.));
+ float dist=rounded(local,ratio*.5,radius);
+ float pixel=max(1e-7,length(float2(dfdx(local.y),dfdy(local.y))));
+ bool print=c.aperture.z>0;
+ if(print && radius==0. && f==3) {
+   dist=rounded(local,ratio*.5,.004*min(ratio.x,1.));
+ }
+ if(!print && f==8)dist+=.0045*sin(uv.x*179+uv.y*246)+.002*grain;
+ if(!print && (f==9||f==15))dist+=.009*(1+cos(uv.x*155+uv.y*157));
+ float coverage=c.effects.w>0.5 ? 1. : saturate(.5-dist/max(pixel,fwidth(dist)*.78));
+ float4 shadow=float4(0.);
+ if(coverage<1.){
+   if(!print && c.optics.x>0.) {
+     float d=rounded(local+sun*c.optics.y*.034,ratio*.5,radius);
+     float a=c.optics.x*exp(-max(0.,d)*mix(110.,17.,c.optics.z));
+     shadow=float4(0,0,0,a);
+   }
+   if(coverage==0.)return sanitizeOutput(shadow);
+ }
+ float b=c.crop.w;
+ float2 inset=float2(b/ratio.x,b);
+ float2 img=(uv-inset)/(1.-2.*inset);
+ if(print)img=(uv-c.aperture.xy)/c.aperture.zw;
+ else if(f>=4 && f<=6)img.y*=1.16;
+ if(!print && f==14)img.x*=1.27;
+ float2 opening=print?ratio*c.aperture.zw:ratio*(1.-2.*inset);
+ float2 inside=min(img,1.-img)*opening;
+ float aperture=min(inside.x,inside.y);
+ if(f==3){
+   float r=min(opening.x*.48,opening.y*.44);
+   if(img.y*opening.y<r) aperture=r-length(max(float2(0.),float2(r-inside.x,r-img.y*opening.y)));
+ }
+ if(c.finish.y==2)aperture=(.5-length(img-.5))*min(opening.x,opening.y);
+ float photo=(f==0&&c.finish.y!=2)?1.:saturate(.5+aperture/pixel);
+ float3 color=float3(.968,.958,.93);
+ if(photo<1. && !print){
+   if(f==10||f==13)color=.016;
+   if(f==12)color=float3(.56,.36,.19);
+   if(f==16)color=float3(.42,.22,.112)*(.84+.1*sin(849*dist+3*sin(uv.y*11))+.14*grain);
+   if(f==17)color=float3(.74,.57,.36)*(.8+.2*cos(350*dist));
+   if(f==7||f==11)color*=.84+.16*smoothstep(-b,-b+.01,dist);
+   if(f==13 && c.paper.x>0){
+     float2 film=c.paper.x==2 ? uv.yx:uv;
+     float2 hole=float2(fract(film.x*11)-.5,(abs(film.y-.5)-.474)*18.);
+     if(rounded(hole,float2(.24,.28),.09)<0.)color=.74;
+     if(c.stock.y>.5 && film.y<.015 && film.x<.29 && fract(film.x*115.)<.47)color=.61;
+   }
+   if(f==5 && img.y>1.04 && abs(img.x-.5)<.31) color*=.73;
+   if(f==6 && img.y>1.05 && fract(img.y*24.)<.08) color*=.69;
+   if(f==14 && img.x>1.11 && img.y<.22)color=float3(.5,.26,.17);
+   if(f==14 && img.x>1.05 && abs(img.y-.5)<.003)color=.34;
+ }
+ if(photo>0.){
+ float3 stockColor=color;
+ float factor=c.axes.w*(1.-2.*inset.x)/max(.001,1.-2.*inset.y)/max(.001,c.axes.z);
+ if(print)factor=c.axes.w*c.aperture.z/c.aperture.w/max(.001,c.axes.z);
+ else if(f>=4 && f<=6)factor*=1.16;
+ if(!print && f==14)factor/=1.27;
+ float2 span=float2(min(factor,1.),min(1./factor,1.))/max(1.,c.crop.z);
+ float2 samplePos=.5+(img-.5)*span+c.crop.xy*(1.-span)*.5;
+ color=c.image.sample(smp,samplePos).rgb;
+ if(c.effects.y>0 && dist>-.16){
+ float2 offset=c.effects.y*.016*smoothstep(-.16,0.,dist)*span;
+ color=(color*2+c.image.sample(smp,samplePos+offset).rgb+c.image.sample(smp,samplePos-offset).rgb+c.image.sample(smp,samplePos+offset*float2(-1,1)).rgb+c.image.sample(smp,samplePos+offset*float2(1,-1)).rgb)/6.;
+ }
+ color=mix(stockColor,gradePhoto(color,c,grain),photo);
+
+ }
+ if(c.effects.z>0 && dist>-c.effects.z)color=c.stroke.rgb;
+ if(pin>0) color*=1-.3*exp(-max(0.,distance)*3.);
+ if(c.accent.w>0 && dist>-.009)color=float3(.19,.58,.49);
+ float alpha=c.effects.x>0 ? smoothstep(0.,c.effects.x,-dist):1.;
+ if(print && f==3 && c.optics.x==0. && c.aperture.x==0.) alpha*=photo;
+ return sanitizeOutput(mix(shadow,float4(color*alpha,alpha),coverage));
+}
+
+// Cover the entire drawable without inheriting the scene's scissor or blending.
+// Use integer pixel coordinates so HDR samples pass through without filtering.
+vertex float4 canvasVertex(uint i [[vertex_id]]) {
+  return float4(i == 1 ? 3.f : -1.f, i == 2 ? 3.f : -1.f, 0.f, 1.f);
+}
+fragment half4 canvasPixel(float4 position [[position]],
+                           texture2d<half, access::read> canvas [[texture(0)]]) {
+  return canvas.read(uint2(position.xy));
+}
