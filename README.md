@@ -2,6 +2,12 @@
 
 一款面向 Apple 芯片 Mac 的本地照片排版应用，支持照片墙、极简拼图、复古胶卷、美术馆、画册和十二月历。可添加地图与贴纸、调色、拆分，并导出静态图片、实况照片和视频。
 
+## 离线地图覆盖
+
+- 世界底图覆盖全球。行政区视图放大后显示 [Natural Earth 1:10m Admin 1](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/) 省州级边界。原有中国、日本及港澳图层优先保留，其他地区补充 247 个国家和地区代码对应的边界。不同地区的行政层级和精度有差异。
+- 7,342 条原有地名之外，补充 26,394 条 [GeoNames cities15000](https://download.geonames.org/export/dump/) 城镇记录，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。余白筛选记录、提取字段并对坐标取舍。地名优先使用本地细分区划，其余按约 26 公里内的最近城镇估算。偏远地区可能只显示定位点。
+- 街道级详情仅覆盖部分城市。缺少详细瓦片时显示世界底图。地图供照片排版使用。
+
 ## 构建
 
 需要 Apple 芯片 Mac、macOS 26 或更高版本，以及支持 macOS 26 SDK 和 Swift 6.2 的完整 Xcode。

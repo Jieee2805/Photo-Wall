@@ -1,0 +1,5 @@
+Administrative boundaries: Natural Earth 1:10m Admin 1 (public domain).
+https://www.naturalearthdata.com/
+Additional populated places: GeoNames cities15000, licensed under CC BY 4.0.
+https://www.geonames.org/  https://creativecommons.org/licenses/by/4.0/
+Modified by YOHAKU: selected fields, filtered records, rounded coordinates.

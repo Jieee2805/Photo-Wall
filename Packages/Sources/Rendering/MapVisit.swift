@@ -50,9 +50,10 @@ enum LocalNames {
       [113.37, 22.13, "珠海", "Zhuhai"], [113.56, 22.27, "珠海", "Zhuhai"],
       [113.53, 22.11, "珠海", "Zhuhai"], [109.12, 21.04, "北海", "Beihai"],
     ]
+    // Province polygons are for drawing only. A province must never replace a city.
     let earth = AtlasResources.earthJSON
     var towns = [Town]()
-    for row in coast + (earth?["cities"] as? [[Any]] ?? []) {
+    for row in coast + (earth?["cities"] as? [[Any]] ?? []) + AtlasResources.worldTowns() {
       guard row.count >= 4, let x = row[0] as? Double, let y = row[1] as? Double,
         let name = row[2] as? String, let key = row[3] as? String,
         !["macau", "macao", "hong kong"].contains(key.lowercased())

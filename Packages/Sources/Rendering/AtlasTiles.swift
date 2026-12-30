@@ -17,8 +17,11 @@ enum AtlasResources {
     else { return nil }
     return try? JSONSerialization.jsonObject(with: data)
   }
-  // Immutable parsed JSON roots shared between AtlasGeography and LocalNames so
-  // earth.json (2.7 MB) and regions.json (1.0 MB) are never parsed twice.
+  // Single-consumer layers are released after conversion to typed features.
+  static func worldRegions() -> [[Any]] { loadJSON("worldRegions.json") as? [[Any]] ?? [] }
+  static func worldTowns() -> [[Any]] { loadJSON("worldTowns.json") as? [[Any]] ?? [] }
+
+  // Immutable JSON shared between AtlasGeography and LocalNames.
   nonisolated(unsafe) static let earthJSON: [String: Any]? = loadJSON("earth.json") as? [String: Any]
   nonisolated(unsafe) static let regionsJSON: [[Any]]? = loadJSON("regions.json") as? [[Any]]
 }

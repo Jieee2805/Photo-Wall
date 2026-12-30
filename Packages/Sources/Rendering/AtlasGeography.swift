@@ -14,7 +14,7 @@ private struct Feature: Sendable {
   private static func load(_ admin: Bool) -> [Feature] {
     let rows: [[Any]] =
       admin
-      ? (AtlasResources.regionsJSON ?? [])
+      ? (AtlasResources.regionsJSON ?? []) + AtlasResources.worldRegions()
       : (AtlasResources.earthJSON?["layers"] as? [[Any]] ?? [])
     let i = admin ? 0 : 1
     return rows.compactMap { a in
